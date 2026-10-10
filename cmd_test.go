@@ -146,7 +146,7 @@ func TestCommandsOfflineAndLoggedOut(t *testing.T) {
 	ta := newTestApp(t)
 	ta.must("sync")
 	down := NewClient(ta.f.front.URL, ta.f.user, ta.f.pass)
-	down.http.Transport = downNetwork{}
+	down.SetTransport(downNetwork{})
 	ta.connect = func(Config, Account) (*Client, error) { return down, nil }
 
 	out := ta.must("add", "Haircut", "--at", "tomorrow 10:00")

@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"gitlab.com/koushamad/tuikit/dav"
 )
 
 func TestMain(m *testing.M) {
@@ -45,11 +47,11 @@ func TestSyncFetchesOnlyWhatChanged(t *testing.T) {
 	f := newFakeICloud(t)
 	ctx := context.Background()
 	c := NewClient(f.front.URL, f.user, f.pass)
-	home, _ := c.Discover(ctx)
-	cals, _ := c.Calendars(ctx, home)
+	home, _ := c.Discover(ctx, dav.Calendars)
+	cals, _ := calendarList(ctx, c, home)
 	work := strings.TrimSuffix(cals[1].Href, "/")
-	c.Put(ctx, work+"/a.ics", standup("a", "Standup"), "")
-	c.Put(ctx, work+"/b.ics", standup("b", "Review"), "")
+	c.Put(ctx, work+"/a.ics", standup("a", "Standup"), "", dav.Calendars)
+	c.Put(ctx, work+"/b.ics", standup("b", "Review"), "", dav.Calendars)
 
 	s := freshStore(t)
 	rep, err := syncOne(ctx, s, c)
@@ -67,10 +69,10 @@ func TestSyncFetchesOnlyWhatChanged(t *testing.T) {
 	}
 
 	// Changed and deleted elsewhere.
-	objs, _ := c.MultiGet(ctx, work+"/", []string{work + "/a.ics", work + "/b.ics"})
+	objs, _ := c.MultiGet(ctx, work+"/", []string{work + "/a.ics", work + "/b.ics"}, dav.Calendars)
 	for _, o := range objs {
 		if strings.HasSuffix(o.Href, "a.ics") {
-			c.Put(ctx, o.Href, standup("a", "Planning"), o.ETag)
+			c.Put(ctx, o.Href, standup("a", "Planning"), o.ETag, dav.Calendars)
 		} else {
 			c.Delete(ctx, o.Href, o.ETag)
 		}
@@ -86,7 +88,7 @@ func TestSyncFetchesOnlyWhatChanged(t *testing.T) {
 
 	// The token is rejected: a full resync gives the same result.
 	f.rejectTk = true
-	c.Put(ctx, work+"/c.ics", standup("c", "Lunch"), "")
+	c.Put(ctx, work+"/c.ics", standup("c", "Lunch"), "", dav.Calendars)
 	if rep, err := syncOne(ctx, s, c); err != nil || rep.Fetched != 1 {
 		t.Fatalf("full resync: %+v %v", rep, err)
 	}
@@ -126,7 +128,7 @@ func TestOutboxOfflineThenSent(t *testing.T) {
 
 	// Offline: the change shows at once and waits.
 	dead := NewClient(f.front.URL, f.user, f.pass)
-	dead.http.Transport = downNetwork{}
+	dead.SetTransport(downNetwork{})
 	s.Queue(Change{Op: "put", Calendar: home.Href, Href: href, Data: standup("new", "Dentist"), Title: "Dentist"})
 	rep, err := syncOne(ctx, s, dead)
 	if err != nil || !rep.Offline || len(s.Outbox) != 1 {
@@ -152,7 +154,7 @@ func TestOutboxOfflineThenSent(t *testing.T) {
 	}
 
 	// Changed elsewhere meanwhile: our edit is refused, the server's wins.
-	c.Put(ctx, href, standup("new", "Moved by phone"), obj.ETag)
+	c.Put(ctx, href, standup("new", "Moved by phone"), obj.ETag, dav.Calendars)
 	s.Queue(Change{Op: "put", Calendar: home.Href, Href: href, ETag: obj.ETag, Data: standup("new", "Mine"), Title: "Mine"})
 	rep, err = syncOne(ctx, s, c)
 	if err != nil || len(rep.Conflicts) != 1 || rep.Conflicts[0] != "Mine" {

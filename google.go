@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -20,6 +19,7 @@ import (
 	"time"
 
 	"github.com/zalando/go-keyring"
+	"gitlab.com/koushamad/tuikit/dav"
 	"gitlab.com/koushamad/tuikit/fsx"
 	"golang.org/x/oauth2"
 )
@@ -172,7 +172,7 @@ func googleCalendars(ctx context.Context, c *Client) ([]Calendar, error) {
 			Items         []googleCalendarEntry `json:"items"`
 			NextPageToken string                `json:"nextPageToken"`
 		}
-		if err := c.getJSON(ctx, u, &res); err != nil {
+		if err := getJSON(ctx, c, u, &res); err != nil {
 			return nil, err
 		}
 		entries = append(entries, res.Items...)
@@ -199,10 +199,10 @@ func googleCalendars(ctx context.Context, c *Client) ([]Calendar, error) {
 		}
 		cal := Calendar{Href: googleCalDAV + url.PathEscape(e.ID) + "/events/", Name: name,
 			Color: normColor(e.BackgroundColor), ReadOnly: e.AccessRole == "reader"}
-		ms, err := c.propfind(ctx, cal.Href, "0", "<cs:getctag/><d:sync-token/>")
+		ms, err := c.Propfind(ctx, cal.Href, "0", "<cs:getctag/><d:sync-token/>")
 		if err == nil {
 			for _, r := range ms.Responses {
-				if p, ok := r.ok(); ok {
+				if p, ok := r.OK(); ok {
 					cal.CTag = p.CTag
 				}
 			}
@@ -214,34 +214,21 @@ func googleCalendars(ctx context.Context, c *Client) ([]Calendar, error) {
 	return out, nil
 }
 
-// getJSON fetches a JSON document with the client's sign-in.
-func (c *Client) getJSON(ctx context.Context, u string, v any) error {
-	req, err := http.NewRequestWithContext(ctx, "GET", u, nil)
-	if err != nil {
+// getJSON fetches a JSON document from Google's APIs, saying in words
+// what a refusal means.
+func getJSON(ctx context.Context, c *Client, u string, v any) error {
+	err := c.GetJSON(ctx, u, v)
+	var se *dav.StatusError
+	if !errors.As(err, &se) {
 		return err
 	}
-	if err := c.sign(req); err != nil {
-		return err
-	}
-	req.Header.Set("User-Agent", c.agent)
-	resp, err := c.http.Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	data, _ := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
-	c.logResponse("GET", u, resp, data)
 	switch {
-	case resp.StatusCode == 401:
-		return ErrAuth
-	case resp.StatusCode == 403 && strings.Contains(resp.Header.Get("Www-Authenticate"), "insufficient_scope"):
+	case se.Code == 403 && strings.Contains(se.WWWAuthenticate, "insufficient_scope"):
 		return errNoCalendarScope
-	case resp.StatusCode == 403 && strings.Contains(string(data), "accessNotConfigured"):
+	case se.Code == 403 && strings.Contains(se.Body, "accessNotConfigured"):
 		return errors.New("Google's Calendar API is not switched on for caltui's project")
-	case resp.StatusCode != 200:
-		return fmt.Errorf("Google: HTTP %d", resp.StatusCode)
 	}
-	return json.Unmarshal(data, v)
+	return fmt.Errorf("Google: HTTP %d", se.Code)
 }
 
 // --- signing in ------------------------------------------------------------------

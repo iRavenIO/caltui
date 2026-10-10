@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"gitlab.com/koushamad/tuikit/dav"
 	"gitlab.com/koushamad/tuikit/ui"
 )
 
@@ -24,8 +25,8 @@ func uiFixture(t *testing.T, w, h int) (*model, *fakeICloud) {
 
 	c := NewClient(f.front.URL, f.user, f.pass)
 	ctx := context.Background()
-	home, _ := c.Discover(ctx)
-	cals, _ := c.Calendars(ctx, home)
+	home, _ := c.Discover(ctx, dav.Calendars)
+	cals, _ := calendarList(ctx, c, home)
 	put := func(cal int, title string, start time.Time, length time.Duration, extra func(*Draft)) {
 		d := Draft{Title: title, Start: start, End: start.Add(length), Alert: alertNone}
 		if extra != nil {
@@ -35,7 +36,7 @@ func uiFixture(t *testing.T, w, h int) (*model, *fakeICloud) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := c.Put(ctx, strings.TrimSuffix(cals[cal].Href, "/")+"/"+uid+".ics", data, ""); err != nil {
+		if _, err := c.Put(ctx, strings.TrimSuffix(cals[cal].Href, "/")+"/"+uid+".ics", data, "", dav.Calendars); err != nil {
 			t.Fatal(err)
 		}
 	}

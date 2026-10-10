@@ -16,6 +16,7 @@ import (
 	"unicode"
 
 	"github.com/zalando/go-keyring"
+	"gitlab.com/koushamad/tuikit/dav"
 	"gitlab.com/koushamad/tuikit/fsx"
 )
 
@@ -234,7 +235,7 @@ func loginICloud(ctx context.Context, lio loginIO, cfg Config) error {
 
 		fmt.Fprintln(lio.out, "   Checking with iCloud...")
 		c := NewClient(lio.server, account, pw)
-		home, err := c.Discover(ctx)
+		home, err := c.Discover(ctx, dav.Calendars)
 		if errors.Is(err, ErrAuth) {
 			rejected = append(rejected, pw)
 			if attempt >= 3 {
@@ -250,7 +251,7 @@ func loginICloud(ctx context.Context, lio loginIO, cfg Config) error {
 		if err != nil {
 			return err
 		}
-		cals, err := c.Calendars(ctx, home)
+		cals, err := calendarList(ctx, c, home)
 		if err != nil {
 			return err
 		}

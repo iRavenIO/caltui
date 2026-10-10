@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"gitlab.com/koushamad/tuikit/dav"
 )
 
 // fakeICloud is a small stand-in for iCloud CalDAV: a front host that knows
@@ -118,7 +120,7 @@ func (f *fakeICloud) partition(w http.ResponseWriter, r *http.Request) {
 		for _, m := range hrefRe.FindAllStringSubmatch(string(body), -1) {
 			name := m[1][strings.LastIndex(m[1], "/")+1:]
 			if o, ok := f.objects[cal][name]; ok {
-				fmt.Fprintf(&b, `<d:response><d:href>%s</d:href><d:propstat><d:prop><d:getetag>%s</d:getetag><c:calendar-data>%s</c:calendar-data></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>`, m[1], o.etag, xmlEscape(o.data))
+				fmt.Fprintf(&b, `<d:response><d:href>%s</d:href><d:propstat><d:prop><d:getetag>%s</d:getetag><c:calendar-data>%s</c:calendar-data></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>`, m[1], o.etag, dav.XMLEscape(o.data))
 			}
 		}
 		w.WriteHeader(207)

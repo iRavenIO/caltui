@@ -3,8 +3,12 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"net/url"
+	"strings"
+
+	"gitlab.com/koushamad/tuikit/dav"
 )
 
 // Sync: first the outbox goes out, then each calendar whose ctag changed
@@ -66,6 +70,9 @@ func (s *Store) Sync(ctx context.Context, accounts []Account, connect connector)
 	var cals []*CalState
 	for _, a := range accounts {
 		synced, err := s.syncAccount(ctx, a, clientOf, &rep)
+		if errors.Is(err, ErrAuth) && !strings.Contains(err.Error(), "caltui login") {
+			err = fmt.Errorf("%w; sign in again: caltui login %s", err, a.Kind)
+		}
 		if err != nil {
 			if isOffline(err) {
 				offline++
@@ -160,18 +167,18 @@ func (s *Store) icloudCalendars(ctx context.Context, a Account, c *Client) ([]Ca
 		s.Homes = map[string]string{}
 	}
 	if home := s.Homes[a.ID()]; home != "" {
-		if cals, err := c.Calendars(ctx, home); err == nil {
+		if cals, err := calendarList(ctx, c, home); err == nil {
 			return cals, nil
 		} else if errors.Is(err, ErrAuth) || isOffline(err) {
 			return nil, err
 		}
 	}
-	home, err := c.Discover(ctx)
+	home, err := c.Discover(ctx, dav.Calendars)
 	if err != nil {
 		return nil, err
 	}
 	s.Homes[a.ID()] = home
-	return c.Calendars(ctx, home)
+	return calendarList(ctx, c, home)
 }
 
 func (s *Store) syncCalendar(ctx context.Context, c *Client, st *CalState, rep *SyncReport) error {
@@ -210,7 +217,7 @@ func (s *Store) syncCalendar(ctx context.Context, c *Client, st *CalState, rep *
 		}
 	}
 	if len(fetch) > 0 {
-		objs, err := c.MultiGet(ctx, st.Href, fetch)
+		objs, err := c.MultiGet(ctx, st.Href, fetch, dav.Calendars)
 		if err != nil {
 			return err
 		}
@@ -242,7 +249,7 @@ func (s *Store) flush(ctx context.Context, rep *SyncReport, clientFor func(*CalS
 		var etag string
 		switch ch.Op {
 		case "put":
-			etag, err = c.Put(ctx, ch.Href, ch.Data, ch.ETag)
+			etag, err = c.Put(ctx, ch.Href, ch.Data, ch.ETag, dav.Calendars)
 		case "delete":
 			err = c.Delete(ctx, ch.Href, ch.ETag)
 		}
