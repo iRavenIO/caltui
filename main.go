@@ -28,12 +28,18 @@ const usage = `caltui: Apple Calendar in the terminal, synced with iCloud
   caltui add TITLE --at WHEN [--for 1h | --until WHEN] [--all-day]
              [--cal NAME] [--where TEXT] [--alert 15m|none] [--notes TEXT]
              [--repeat daily|weekly|monthly|yearly] [--json]
+  caltui edit ID [--title T] [--at WHEN] [--for 1h | --until WHEN] [--all-day]
+             [--cal NAME] [--where TEXT] [--alert 15m|none] [--notes TEXT]
+             [--repeat EVERY|none] [--all] [--json]
   caltui delete ID [--all] [--yes]
   caltui calendars [--json]
   caltui sync
   caltui next [--json]            the next event, for a status bar
   caltui config [KEY [VALUE]]     settings (see caltui config)
   caltui version
+
+caltui help COMMAND (or COMMAND --help) explains one command; in the window,
+? shows every key.
 
 WHEN is said as you would say it: "tomorrow 10:00", "fri 2pm", "next monday",
 "oct 12", "2026-10-12 9am", "in 2 hours".
@@ -55,11 +61,20 @@ func dispatch(cmd string, args []string) error {
 	case "":
 		return runWindow()
 	case "-h", "--help", "help":
+		if len(args) > 0 {
+			return printCommandHelp(os.Stdout, args[0])
+		}
 		fmt.Print(usage)
 		return nil
 	case "-v", "--version", "version":
 		fmt.Println("caltui", version)
 		return nil
+	case "login", "logout", "config":
+		if len(args) > 0 && (args[0] == "-h" || args[0] == "--help") {
+			return printCommandHelp(os.Stdout, cmd)
+		}
+	}
+	switch cmd {
 	case "login":
 		cfg, err := loadConfig()
 		if err != nil {

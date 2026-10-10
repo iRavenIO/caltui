@@ -136,6 +136,12 @@ func (m *model) View() string {
 		m.drawHelp(cv)
 	case popSearch:
 		m.drawSearch(cv)
+	case popOutput:
+		m.drawOutput(cv)
+	case popDayList:
+		m.drawDayList(cv)
+	case popCmdline:
+		m.drawCmdline(cv)
 	}
 	m.follow = false
 	return cv.render(m.mode)
@@ -248,10 +254,7 @@ func (m *model) drawStatus(cv *canvas) {
 	if m.store != nil && len(m.store.Outbox) > 0 {
 		left += fmt.Sprintf(" · %d waiting to be sent", len(m.store.Outbox))
 	}
-	hints := "n new  enter open  / search  ? keys  q quit"
-	if m.focusSide {
-		hints = "space show/hide  tab back"
-	}
+	hints := m.hints()
 	hw := runewidth.StringWidth(hints)
 	cv.text(1, y, left, st, max(0, m.w-hw-4))
 	if m.w-hw-1 > runewidth.StringWidth(left)+3 {
@@ -793,31 +796,172 @@ func (m *model) drawConfirm(cv *canvas) {
 	}
 }
 
-func (m *model) drawHelp(cv *canvas) {
-	keys := [][2]string{
+// hints are the keys that matter where the user is, for the status bar.
+func (m *model) hints() string {
+	if m.focusSide {
+		return "↑↓ choose  space show/hide  tab back  ? keys"
+	}
+	switch m.view {
+	case vMonth:
+		return "←→↑↓ day  enter events  n new  : command  ? keys"
+	case vYear:
+		return "←→↑↓ day  enter month  : command  ? keys"
+	}
+	return "↑↓ event  enter open  n new  / search  : command  ? keys"
+}
+
+// helpLines is everything the window does, keys and commands.
+func helpLines() [][2]string {
+	return [][2]string{
+		{"#", "Moving"},
 		{"1 2 3 4", "Day, Week, Month, Year (also d w m y)"},
 		{"t", "today"},
-		{"← → (h l)", "previous / next day"},
-		{"↑ ↓ (k j)", "previous / next event (a week in month and year)"},
-		{"[ ]  pgup pgdn", "previous / next day, week, month or year"},
-		{"ctrl-u ctrl-d", "scroll the hours"},
-		{"enter", "open the event (or the day)"},
-		{"n", "new event at the selected time"},
-		{"e", "edit the event"},
-		{"x  delete", "delete the event (asks first)"},
-		{"/", "search"},
-		{"tab", "the calendars: space shows or hides one"},
-		{"r", "sync now"},
-		{"esc", "clear the selection, close"},
+		{"← → / h l", "the previous / next day"},
+		{"↑ ↓ / k j", "the previous / next event of the day (a week in month and year)"},
+		{"[ ] / pgup pgdn", "the previous / next day, week, month or year (also H L)"},
+		{"ctrl-u ctrl-d", "scroll the hours up / down (also K J)"},
+		{"g", "go to a day: g fri, g oct 12, g 2027-01-01"},
+		{"esc", "clear the selection; close a box"},
+		{"", ""},
+		{"#", "Events"},
+		{"enter", "open the selected event (month: the day's events; year: the month)"},
+		{"n", "new event at the selected time (in month: an all-day one)"},
+		{"e", "edit the selected event"},
+		{"x / delete", "delete it (asks; a repeat: only this one or all)"},
+		{"/", "search titles, places and notes"},
+		{"", ""},
+		{"#", "In the form"},
+		{"tab ↓ / ↑", "next / previous field"},
+		{"space ← →", "change a choice (repeat, calendar, alert, all-day)"},
+		{"enter", "save; esc cancels"},
+		{"", "dates as they are said: tomorrow 10:00, fri 2pm, oct 12, in 2 hours"},
+		{"", "the end as a time (11:00) or a length (45m, 1h30m)"},
+		{"", ""},
+		{"#", "Calendars"},
+		{"tab", "to the calendar list: ↑↓ choose, space shows or hides one"},
+		{"r", "sync with iCloud now (it also syncs every minute)"},
+		{"?", "this help"},
 		{"q", "quit"},
-		{"mouse", "click to select, double-click to open, scroll"},
+		{"", ""},
+		{"#", "Commands (: as in vim; tab completes, ↑↓ history)"},
+		{":add TITLE --at WHEN", "add an event (--for --until --cal --where --alert --repeat)"},
+		{":edit [ID] OPTIONS", "change the selected event: :edit --at fri, :edit --title X"},
+		{":delete [ID] [--all]", "delete the selected event"},
+		{":goto WHEN", "go to a day (also :today, :day, :week, :month, :year)"},
+		{":new [TITLE]", "the form for a new event"},
+		{":search TEXT", "search"},
+		{":agenda [--days N]", "the coming days as a list (also :next, :calendars)"},
+		{":hide / :unhide NAME", "hide or show a calendar"},
+		{":set KEY VALUE", "a setting: week_start, day_start, default_alert ..."},
+		{":sync", "sync now"},
+		{":help COMMAND", "one command's options, e.g. :help add"},
+		{":q", "quit"},
+		{"", ""},
+		{"#", "Mouse"},
+		{"click", "select; double-click opens (an empty hour: a new event)"},
+		{"wheel", "scroll the hours, or page through months and years"},
+		{"", ""},
+		{"#", "In the terminal"},
+		{"caltui help", "every command; caltui help add (or add --help) for one"},
 	}
-	x, y, iw, _ := m.popupBox(cv, 64, len(keys)+4)
-	cv.text(x, y, "Keys", style{bold: true, bg: m.popBg()}, iw)
-	for i, k := range keys {
-		cv.text(x, y+2+i, k[0], style{bold: true, bg: m.popBg()}, 16)
-		cv.text(x+17, y+2+i, k[1], style{bg: m.popBg()}, iw-17)
+}
+
+func (m *model) drawHelp(cv *canvas) {
+	lines := helpLines()
+	h := min(len(lines)+4, m.h-2)
+	x, y, iw, ih := m.popupBox(cv, 84, h)
+	bg := m.popBg()
+	cv.text(x, y, "caltui keys and commands", style{bold: true, bg: bg}, iw)
+	cv.textRight(x, y, iw, "↑↓ scroll  esc close", style{faint: true, bg: bg})
+	room := ih - 2
+	m.helpTop = max(0, min(m.helpTop, len(lines)-room))
+	for i, l := range lines[m.helpTop:min(len(lines), m.helpTop+room)] {
+		ly := y + 2 + i
+		if l[0] == "#" {
+			cv.text(x, ly, l[1], style{bold: true, fg: appleRed, bg: bg}, iw)
+			continue
+		}
+		cv.text(x, ly, l[0], style{bold: true, bg: bg}, 22)
+		cv.text(x+23, ly, l[1], style{bg: bg}, iw-23)
 	}
+	if m.helpTop+room < len(lines) {
+		cv.textRight(x, y+ih-1, iw, "more ↓", style{faint: true, bg: bg})
+	}
+}
+
+func (m *model) drawOutput(cv *canvas) {
+	o := m.output
+	w := 20
+	for _, l := range o.lines {
+		w = max(w, runewidth.StringWidth(l)+4)
+	}
+	x, y, iw, ih := m.popupBox(cv, min(w, m.w-2), min(len(o.lines)+4, m.h-2))
+	bg := m.popBg()
+	cv.text(x, y, o.title, style{bold: true, bg: bg}, iw)
+	room := ih - 2
+	o.top = max(0, min(o.top, len(o.lines)-room))
+	for i, l := range o.lines[o.top:min(len(o.lines), o.top+room)] {
+		cv.text(x, y+2+i, l, style{bg: bg}, iw)
+	}
+	if o.top+room < len(o.lines) {
+		cv.textRight(x, y+ih-1, iw, "more ↓", style{faint: true, bg: bg})
+	}
+}
+
+func (m *model) drawDayList(cv *canvas) {
+	st := m.dayList
+	x, y, iw, _ := m.popupBox(cv, 60, min(len(st.events)+5, m.h-2))
+	bg := m.popBg()
+	cv.text(x, y, m.day.Format("Monday 2 January"), style{bold: true, bg: bg}, iw)
+	for i, e := range st.events {
+		ly := y + 2 + i
+		if ly >= y+2+(m.h-8) {
+			break
+		}
+		rs := style{bg: bg}
+		if i == st.sel {
+			rs.bg = m.selBg()
+			cv.fill(x-1, ly, iw+2, 1, rs)
+		}
+		cv.set(x, ly, '●', style{fg: m.calColor(e.Calendar), bg: rs.bg})
+		when := "all-day"
+		if !e.AllDay {
+			when = e.Start.Format("15:04")
+		}
+		cv.text(x+2, ly, when, style{faint: true, bg: rs.bg}, 8)
+		cv.text(x+10, ly, e.Title, style{bold: i == st.sel, bg: rs.bg}, iw-10)
+		m.addHit(hit{x: x - 1, y: ly, w: iw + 2, h: 1, kind: hitEvent, id: e.ID, day: m.day})
+	}
+	cv.text(x, y+len(st.events)+3-1, "↑↓ choose  enter open  e edit  x delete  n new", style{faint: true, bg: bg}, iw)
+}
+
+// drawCmdline is vim's command line: ":" and the text on the last row,
+// with what the command takes above it.
+func (m *model) drawCmdline(cv *canvas) {
+	c := m.cmd
+	y := m.h - 1
+	cv.fill(0, y, m.w, 1, style{})
+	if c.hint != "" || c.text == "" {
+		hint := c.hint
+		if hint == "" {
+			hint = m.cmdHint("")
+		}
+		cv.fill(0, y-1, m.w, 1, style{bg: m.popBg()})
+		cv.text(1, y-1, hint, style{faint: true, bg: m.popBg()}, m.w-2)
+	}
+	cv.set(0, y, ':', style{bold: true})
+	r := []rune(c.text)
+	// Keep the cursor in view on a long line.
+	start := max(0, c.cursor-(m.w-3))
+	vis := string(r[start:])
+	n := cv.text(1, y, vis, style{}, m.w-2)
+	cx := 1 + runewidth.StringWidth(string(r[start:c.cursor]))
+	ch := ' '
+	if c.cursor < len(r) {
+		ch = r[c.cursor]
+	}
+	cv.set(min(cx, m.w-1), y, ch, style{bg: "#C7C7CC", fg: "#000000"})
+	_ = n
 }
 
 func (m *model) drawSearch(cv *canvas) {

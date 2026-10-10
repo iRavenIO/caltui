@@ -378,56 +378,11 @@ func (m *model) saveForm() tea.Cmd {
 	return m.saveEdit(e, d, calHref, false)
 }
 
-// saveEdit writes an edit: of one occurrence (an override), or of the
-// event itself; for a repeating event the change in time is applied to
-// the whole series. A new calendar moves the event there.
+// saveEdit writes an edit (see queueEdit).
 func (m *model) saveEdit(e Event, d Draft, calHref string, onlyThis bool) tea.Cmd {
 	m.setDay(d.Start)
 	m.follow = true
 	return m.write(fmt.Sprintf("Saved %q", d.Title), func(s *Store) error {
-		cal := s.Calendar(e.Calendar)
-		if cal == nil {
-			return errors.New("the calendar is gone")
-		}
-		obj, ok := cal.Objects[e.Href]
-		if !ok {
-			return errors.New("the event is gone")
-		}
-		target := e
-		if e.Repeats && !onlyThis {
-			// The whole series moves by as much as this occurrence did.
-			master := Event{UID: e.UID}
-			vs, err := parseObject(obj.Data, d.Start.Location())
-			if err != nil {
-				return err
-			}
-			for _, v := range vs {
-				if v.recurID.IsZero() {
-					shift := d.Start.Sub(e.Start)
-					length := d.End.Sub(d.Start)
-					d.Start = v.start.Add(shift)
-					if d.AllDay {
-						d.Start = startOfDay(d.Start)
-					}
-					d.End = d.Start.Add(length)
-				}
-			}
-			target = master
-		} else if !e.Repeats {
-			target.Recurrence = time.Time{}
-		}
-		data, err := editEventICS(obj.Data, target, d)
-		if err != nil {
-			return err
-		}
-		if calHref == cal.Href || onlyThis {
-			s.Queue(Change{Op: "put", Calendar: cal.Href, Href: e.Href, ETag: obj.ETag, Data: data, Title: d.Title})
-			return nil
-		}
-		// Another calendar: written there, then removed here.
-		newHref := strings.TrimSuffix(calHref, "/") + "/" + e.Href[strings.LastIndex(e.Href, "/")+1:]
-		s.Queue(Change{Op: "put", Calendar: calHref, Href: newHref, Data: data, Title: d.Title})
-		s.Queue(Change{Op: "delete", Calendar: cal.Href, Href: e.Href, ETag: obj.ETag, Title: d.Title})
-		return nil
+		return queueEdit(s, e, d, calHref, onlyThis)
 	})
 }

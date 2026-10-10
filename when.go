@@ -14,28 +14,35 @@ import (
 // parseWhen reads a moment. hasTime is false when only a day was given
 // (the result is then that day's midnight).
 func parseWhen(s string, now time.Time) (t time.Time, hasTime bool, err error) {
+	t, _, hasTime, err = parseWhenParts(s, now)
+	return t, hasTime, err
+}
+
+// parseWhenParts is parseWhen, also saying whether a day was named (a
+// time alone, "10:00", names none).
+func parseWhenParts(s string, now time.Time) (t time.Time, hasDay, hasTime bool, err error) {
 	loc := now.Location()
 	in := strings.ToLower(strings.Join(strings.Fields(s), " "))
 	if in == "" {
-		return time.Time{}, false, fmt.Errorf("no date given")
+		return time.Time{}, false, false, fmt.Errorf("no date given")
 	}
 	if in == "now" {
-		return now, true, nil
+		return now, true, true, nil
 	}
 	if rest, ok := strings.CutPrefix(in, "in "); ok {
 		d, err := parseDuration(rest)
 		if err != nil {
-			return time.Time{}, false, fmt.Errorf("%q: %v", s, err)
+			return time.Time{}, false, false, fmt.Errorf("%q: %v", s, err)
 		}
 		if d%(24*time.Hour) == 0 && d > 0 {
-			return now.AddDate(0, 0, int(d/(24*time.Hour))), true, nil
+			return now.AddDate(0, 0, int(d/(24*time.Hour))), true, true, nil
 		}
-		return now.Add(d), true, nil
+		return now.Add(d), true, true, nil
 	}
 	// ISO forms, as scripts write them.
 	for _, layout := range []string{time.RFC3339, "2006-01-02T15:04:05", "2006-01-02T15:04"} {
 		if t, err := time.ParseInLocation(layout, s, loc); err == nil {
-			return t, true, nil
+			return t, true, true, nil
 		}
 	}
 
@@ -66,13 +73,13 @@ func parseWhen(s string, now time.Time) (t time.Time, hasTime bool, err error) {
 		case isDate(w):
 			d, err := time.ParseInLocation("2006-01-02", w, loc)
 			if err != nil {
-				return time.Time{}, false, fmt.Errorf("%q is not a date", w)
+				return time.Time{}, false, false, fmt.Errorf("%q is not a date", w)
 			}
 			day, gotDay = d, true
 		case monthOf(w) > 0 && isNumber(next):
 			d, err := monthDay(monthOf(w), next, words, i+2, now)
 			if err != nil {
-				return time.Time{}, false, err
+				return time.Time{}, false, false, err
 			}
 			day, gotDay = d, true
 			i++
@@ -82,7 +89,7 @@ func parseWhen(s string, now time.Time) (t time.Time, hasTime bool, err error) {
 		case isNumber(w) && monthOf(next) > 0:
 			d, err := monthDay(monthOf(next), w, words, i+2, now)
 			if err != nil {
-				return time.Time{}, false, err
+				return time.Time{}, false, false, err
 			}
 			day, gotDay = d, true
 			i++
@@ -98,20 +105,20 @@ func parseWhen(s string, now time.Time) (t time.Time, hasTime bool, err error) {
 			}
 			h, m, ok := clockTime(word)
 			if !ok {
-				return time.Time{}, false, fmt.Errorf("%q: did not understand %q", s, w)
+				return time.Time{}, false, false, fmt.Errorf("%q: did not understand %q", s, w)
 			}
 			hour, minute, gotTime = h, m, true
 		}
 	}
 	if !gotDay && !gotTime {
-		return time.Time{}, false, fmt.Errorf("%q is not a date or time", s)
+		return time.Time{}, false, false, fmt.Errorf("%q is not a date or time", s)
 	}
 	t = time.Date(day.Year(), day.Month(), day.Day(), hour, minute, 0, 0, loc)
 	if gotTime && !gotDay && t.Before(now.Add(-time.Minute)) {
 		// "9am" said at noon means tomorrow.
 		t = t.AddDate(0, 0, 1)
 	}
-	return t, gotTime, nil
+	return t, gotDay, gotTime, nil
 }
 
 var (

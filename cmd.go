@@ -38,12 +38,17 @@ func newApp() *app {
 func (a *app) run(name string, args []string) (ok bool, err error) {
 	cmds := map[string]func([]string) error{
 		"today": a.cmdToday, "agenda": a.cmdAgenda, "show": a.cmdShow, "search": a.cmdSearch,
-		"add": a.cmdAdd, "delete": a.cmdDelete, "calendars": a.cmdCalendars, "sync": a.cmdSync,
+		"add": a.cmdAdd, "edit": a.cmdEdit, "delete": a.cmdDelete, "calendars": a.cmdCalendars, "sync": a.cmdSync,
 		"next": a.cmdNext,
 	}
 	f, ok := cmds[name]
 	if !ok {
 		return false, nil
+	}
+	for _, arg := range args {
+		if arg == "-h" || arg == "--help" {
+			return true, printCommandHelp(a.out, name)
+		}
 	}
 	cfg, err := loadConfig()
 	if err != nil {
@@ -481,6 +486,190 @@ func (a *app) cmdAdd(args []string) error {
 	return nil
 }
 
+func (a *app) cmdEdit(args []string) error {
+	fs := flag.NewFlagSet("edit", flag.ContinueOnError)
+	title := fs.String("title", "", "")
+	at := fs.String("at", "", "")
+	length := fs.String("for", "", "")
+	until := fs.String("until", "", "")
+	allDay := fs.Bool("all-day", false, "")
+	timed := fs.Bool("timed", false, "")
+	calName := fs.String("cal", "", "")
+	where := fs.String("where", "", "")
+	alert := fs.String("alert", "", "")
+	notes := fs.String("notes", "", "")
+	repeat := fs.String("repeat", "", "")
+	all := fs.Bool("all", false, "")
+	asJSON := fs.Bool("json", false, "")
+	words, err := parseArgs(fs, args)
+	if err != nil {
+		return err
+	}
+	if len(words) != 1 {
+		return errors.New("edit takes one event ID (from --json or the listings); see caltui edit --help")
+	}
+	set := map[string]bool{}
+	fs.Visit(func(f *flag.Flag) { set[f.Name] = true })
+	if len(set) == 0 || len(set) == 1 && set["json"] {
+		return errors.New("nothing to change; see caltui edit --help")
+	}
+	if *allDay && *timed {
+		return errors.New("--all-day or --timed, not both")
+	}
+	if set["for"] && set["until"] {
+		return errors.New("--for or --until, not both")
+	}
+
+	s, err := a.store(time.Minute)
+	if err != nil {
+		return err
+	}
+	defer s.Close()
+	now := a.now()
+	e, ok := findEvent(s, words[0], now)
+	if !ok {
+		return fmt.Errorf("no event %s", words[0])
+	}
+	onlyThis := e.Repeats && !*all
+	if onlyThis && (set["repeat"] || set["cal"]) {
+		return errors.New("--repeat and --cal change the whole repeating event: add --all")
+	}
+
+	d := draftOf(e)
+	if set["title"] {
+		d.Title = *title
+	}
+	if set["where"] {
+		d.Location = *where
+	}
+	if set["notes"] {
+		d.Notes = *notes
+	}
+	length0 := e.End.Sub(e.Start)
+	switch {
+	case *allDay:
+		d.AllDay = true
+	case *timed:
+		if !e.AllDay {
+			break
+		}
+		if !set["at"] {
+			return errors.New("say when it starts: --at 10:00")
+		}
+		d.AllDay, length0 = false, time.Hour
+	}
+	if set["at"] {
+		start, hasDay, hasTime, err := parseWhenParts(*at, now)
+		if err != nil {
+			return err
+		}
+		if !hasDay {
+			// A time alone keeps the event's day: --at 10:00.
+			start, _, _, _ = parseWhenParts(*at, startOfDay(e.Start))
+		}
+		if !hasTime && !d.AllDay {
+			// A new day only: the same time of day as before.
+			start = startOfDay(start).Add(e.Start.Sub(startOfDay(e.Start)))
+		}
+		if hasTime && e.AllDay && !*allDay {
+			d.AllDay, length0 = false, time.Hour
+		}
+		d.Start = start
+	}
+	if d.AllDay {
+		days := max(1, int((length0+12*time.Hour)/(24*time.Hour)))
+		if !e.AllDay {
+			days = max(1, dayIndex(e.Start, e.End.Add(-time.Second))+1)
+		}
+		d.Start = startOfDay(d.Start)
+		d.End = d.Start.AddDate(0, 0, days)
+	} else {
+		d.End = d.Start.Add(length0)
+	}
+	if set["for"] {
+		dur, err := parseDuration(*length)
+		if err != nil {
+			return err
+		}
+		if d.AllDay {
+			d.End = d.Start.AddDate(0, 0, max(1, int((dur+23*time.Hour)/(24*time.Hour))))
+		} else {
+			d.End = d.Start.Add(dur)
+		}
+	}
+	if set["until"] {
+		end, endHasTime, err := parseWhen(*until, d.Start)
+		if err != nil {
+			return err
+		}
+		if d.AllDay {
+			d.End = startOfDay(end).AddDate(0, 0, 1)
+		} else if !endHasTime {
+			return errors.New("--until needs a time, e.g. --until 15:00")
+		} else {
+			d.End = end
+		}
+	}
+	if !d.End.After(d.Start) {
+		return errors.New("the event has to end after it starts")
+	}
+	if set["alert"] {
+		if strings.EqualFold(*alert, "none") {
+			d.Alert = alertNone
+		} else {
+			dur, err := parseDuration(*alert)
+			if err != nil {
+				return fmt.Errorf("--alert: %v", err)
+			}
+			d.Alert = int(dur / time.Minute)
+		}
+	}
+	if set["repeat"] {
+		switch r := strings.ToLower(*repeat); r {
+		case "none", "never":
+			d.Repeat = ""
+		case "daily", "weekly", "monthly", "yearly":
+			d.Repeat = r
+		default:
+			return errors.New("--repeat is none, daily, weekly, monthly or yearly")
+		}
+	}
+	calHref := ""
+	if set["cal"] {
+		c, err := a.pickCalendar(s, *calName)
+		if err != nil {
+			return err
+		}
+		calHref = c.Href
+	}
+
+	if err := queueEdit(s, e, d, calHref, onlyThis); err != nil {
+		return err
+	}
+	if err := s.Save(); err != nil {
+		return err
+	}
+	if _, err := a.sync(s); err != nil {
+		return fmt.Errorf("saved here; it goes to iCloud with the next sync: %v", err)
+	}
+	var edited Event
+	for _, ev := range s.Events(d.Start.Add(-time.Minute), d.End.Add(time.Minute), now.Location(), true) {
+		if ev.UID == e.UID && ev.Start.Equal(d.Start) {
+			edited = ev
+			break
+		}
+	}
+	if *asJSON {
+		return a.printJSON(s, edited)
+	}
+	fmt.Fprint(a.out, "Saved: ")
+	a.printEvent(s, edited, time.Time{})
+	if s.pending(edited.Href) {
+		fmt.Fprintln(a.out, "(offline: it goes to iCloud with the next sync)")
+	}
+	return nil
+}
+
 func (a *app) pickCalendar(s *Store, name string) (*CalState, error) {
 	if name == "" {
 		name = a.cfg.DefaultCalendar
@@ -539,16 +728,8 @@ func (a *app) cmdDelete(args []string) error {
 			return errors.New("not deleted")
 		}
 	}
-	cal := s.Calendar(e.Calendar)
-	obj := cal.Objects[e.Href]
-	if e.Repeats && !*all {
-		data, err := deleteOccurrenceICS(obj.Data, e)
-		if err != nil {
-			return err
-		}
-		s.Queue(Change{Op: "put", Calendar: cal.Href, Href: e.Href, ETag: obj.ETag, Data: data, Title: e.Title})
-	} else {
-		s.Queue(Change{Op: "delete", Calendar: cal.Href, Href: e.Href, ETag: obj.ETag, Title: e.Title})
+	if err := queueDelete(s, e, *all); err != nil {
+		return err
 	}
 	if err := s.Save(); err != nil {
 		return err
@@ -730,4 +911,104 @@ func humanDuration(d time.Duration) string {
 		out += fmt.Sprintf(" %dh", h)
 	}
 	return out
+}
+
+// --- help ----------------------------------------------------------------------
+
+var commandHelp = map[string]string{
+	"today": `caltui today [--json]
+
+Today's events, all-day ones first. --json prints them for programs, each
+with the ID that show, edit and delete take.`,
+	"agenda": `caltui agenda [--days 7] [--from WHEN] [--json]
+
+The events of the coming days (1 to 366), from today or from WHEN.
+
+  caltui agenda
+  caltui agenda --days 30 --from "next monday"`,
+	"show": `caltui show WHEN [--json]
+
+One day's events. WHEN as you would say it: tomorrow, fri, oct 12,
+2026-10-12, "next monday".`,
+	"search": `caltui search TEXT [--json]
+
+Events whose title, place or notes contain TEXT, a year back and two
+ahead. A repeating event is shown once, at its next time.`,
+	"add": `caltui add TITLE --at WHEN [options]
+
+  --at WHEN          when it starts: "tomorrow 10:00", "fri 2pm", "oct 12"
+                     (a day without a time makes an all-day event)
+  --for LENGTH       how long: 30m, 1h30m, "2 hours", "3 days" (default 1h)
+  --until WHEN       or when it ends: 15:00, "fri 17:00"
+  --all-day          an all-day event
+  --cal NAME         the calendar (default: default_calendar, or the first)
+  --where TEXT       the place
+  --alert LENGTH     an alert this long before; none for no alert
+  --notes TEXT       notes
+  --repeat EVERY     daily, weekly, monthly or yearly
+  --json             print the new event as JSON
+
+The title is the words that are not options, so quotes are not needed:
+
+  caltui add Lunch with Ali --at "mon 1pm" --where "Cafe Loetje"
+  caltui add Holiday --at "dec 24" --for "3 days" --cal Family`,
+	"edit": `caltui edit ID [options]
+
+Changes only what is given; everything else stays as it is.
+
+  --title TEXT       a new title
+  --at WHEN          a new start; the length stays. A day alone keeps the
+                     time of day: --at fri moves it to Friday
+  --for LENGTH       a new length
+  --until WHEN       a new end
+  --all-day          make it all-day; --timed (with --at) the other way
+  --where TEXT       a new place ("" to clear)
+  --notes TEXT       new notes ("" to clear)
+  --alert LENGTH     a new alert; none to remove the alerts
+  --repeat EVERY     none, daily, weekly, monthly or yearly (needs --all)
+  --cal NAME         move it to another calendar (needs --all for a repeat)
+  --all              of a repeating event, change every occurrence (the
+                     time change is applied to the whole series); without
+                     it, only this one
+  --json             print the event as JSON
+
+  caltui edit 810c2fdfc854 --at "tomorrow 11:00"
+  caltui edit 810c2fdfc854 --title "Dutch class" --all`,
+	"delete": `caltui delete ID [--all] [--yes]
+
+Deletes an event (it asks first; --yes does not). Of a repeating event
+only this occurrence, unless --all.`,
+	"calendars": `caltui calendars [--json]
+
+The calendars, with their colour, and which are hidden in the window.`,
+	"sync": `caltui sync
+
+Sends changes made offline and reads what changed in iCloud. The other
+commands do this by themselves when the cache is over a minute old.`,
+	"next": `caltui next [--json]
+
+The next event that has not started, for a status bar: "14:00 Dentist
+(in 25 min)". --json prints it (or null).`,
+	"login": `caltui login
+
+Signs in to iCloud. caltui opens Apple's account page, where you make an
+app-specific password (your normal password does not work); when you copy
+it, caltui takes it from the clipboard. It is kept in the system keychain.`,
+	"logout": `caltui logout
+
+Forgets the password and the cached calendars.`,
+	"config": `caltui config [KEY [VALUE]]
+
+Without arguments, every setting and its value; with KEY, its value; with
+KEY VALUE, sets it (an empty VALUE removes it). The file is
+~/.config/caltui/config.`,
+}
+
+func printCommandHelp(w io.Writer, name string) error {
+	h, ok := commandHelp[name]
+	if !ok {
+		return fmt.Errorf("no command %q; see caltui help", name)
+	}
+	fmt.Fprintln(w, h)
+	return nil
 }

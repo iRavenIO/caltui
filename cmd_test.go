@@ -167,3 +167,78 @@ func TestCommandsOfflineAndLoggedOut(t *testing.T) {
 		t.Fatalf("logged out: %v", err)
 	}
 }
+
+func TestEditCommand(t *testing.T) {
+	ta := newTestApp(t)
+	ta.must("add", "Dentist", "--at", "mon 14:00", "--for", "1h", "--alert", "1h")
+	id := ta.events("show", "monday")[0].ID
+
+	ta.must("edit", id, "--at", "tue")
+	ev := ta.events("show", "tuesday")
+	if len(ev) != 1 || ev[0].Start.Hour() != 14 || ev[0].End.Sub(ev[0].Start) != time.Hour || len(ev[0].Alerts) != 1 {
+		t.Fatalf("a new day keeps the time, length and alert: %+v", ev)
+	}
+	id = ev[0].ID
+	ta.must("edit", id, "--until", "16:30", "--where", "Main St", "--alert", "none", "--cal", "Work")
+	ev = ta.events("show", "tuesday")
+	if e := ev[0]; e.End.Hour() != 16 || e.Location != "Main St" || len(e.Alerts) != 0 || e.CalendarName != "Work" {
+		t.Fatalf("until, where, alert, cal: %+v", e)
+	}
+	if len(ta.f.objects["home"]) != 0 || len(ta.f.objects["work"]) != 1 {
+		t.Fatalf("moving should leave one copy, in Work: %v", ta.f.objects)
+	}
+	ta.must("edit", ev[0].ID, "--all-day")
+	if ev = ta.events("show", "tuesday"); !ev[0].AllDay {
+		t.Fatalf("all-day: %+v", ev)
+	}
+
+	// A repeat: one occurrence, or (--all) the series.
+	ta.must("add", "Gym", "--at", "mon 7:00", "--repeat", "daily")
+	wed := ta.events("show", "wed")
+	var gym Event
+	for _, e := range wed {
+		if e.Title == "Gym" {
+			gym = e.Event
+		}
+	}
+	if _, err := ta.cmd("edit", gym.ID, "--repeat", "weekly"); err == nil {
+		t.Fatal("--repeat on one occurrence needs --all")
+	}
+	ta.must("edit", gym.ID, "--at", "8:00")
+	for _, e := range ta.events("agenda", "--from", "mon", "--days", "4") {
+		if e.Title != "Gym" {
+			continue
+		}
+		want := 7
+		if e.Start.Weekday() == time.Wednesday {
+			want = 8
+		}
+		if e.Start.Hour() != want {
+			t.Fatalf("only Wednesday moves: %s %v", e.Start.Weekday(), e.Start)
+		}
+	}
+	thu := ta.events("show", "thu")
+	for _, e := range thu {
+		if e.Title == "Gym" {
+			ta.must("edit", e.ID, "--at", "6:30", "--all")
+		}
+	}
+	for _, e := range ta.events("agenda", "--from", "mon", "--days", "4") {
+		if e.Title == "Gym" && e.Start.Weekday() != time.Wednesday && (e.Start.Hour() != 6 || e.Start.Minute() != 30) {
+			t.Fatalf("--all moves the series: %s %v", e.Start.Weekday(), e.Start)
+		}
+	}
+	if _, err := ta.cmd("edit", gym.ID); err == nil {
+		t.Fatal("edit with nothing to change should say so")
+	}
+}
+
+func TestCommandHelp(t *testing.T) {
+	ta := newTestApp(t)
+	for _, name := range cliCommands {
+		out, err := ta.cmd(name, "--help")
+		if err != nil || !strings.HasPrefix(out, "caltui "+name) {
+			t.Errorf("%s --help: %v %q", name, err, out)
+		}
+	}
+}

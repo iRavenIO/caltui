@@ -38,6 +38,9 @@ const (
 	popConfirm
 	popHelp
 	popSearch
+	popCmdline
+	popOutput
+	popDayList
 )
 
 type parsedObj struct {
@@ -77,6 +80,10 @@ type model struct {
 	form    *eventForm
 	confirm *confirmState
 	search  *searchState
+	cmd     *cmdline
+	output  *outputState
+	dayList *dayListState
+	helpTop int // the first line of the help shown
 
 	hits      *[]hit
 	lastClick click
@@ -322,6 +329,9 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, m.startSync("")
 		}
 		return m, nil
+	case cmdDoneMsg:
+		m.cmdDone(msg)
+		return m, nil
 	case tea.MouseMsg:
 		return m, m.mouse(msg)
 	case tea.KeyMsg:
@@ -380,9 +390,14 @@ func (m *model) key(k tea.KeyMsg) tea.Cmd {
 		return m.searchKey(k)
 	case popConfirm:
 		return m.confirmKey(s)
+	case popCmdline:
+		return m.cmdlineKey(k)
 	case popHelp:
-		m.popup = popNone
-		return nil
+		return m.helpKey(s)
+	case popOutput:
+		return m.outputKey(s)
+	case popDayList:
+		return m.dayListKey(s)
 	case popDetail:
 		switch s {
 		case "esc", "enter", "q", " ":
@@ -391,6 +406,9 @@ func (m *model) key(k tea.KeyMsg) tea.Cmd {
 		case "e":
 			m.popup = popNone
 			return m.editSelected()
+		case ":":
+			m.openCmdline("")
+			return nil
 		case "x", "delete", "backspace":
 			m.popup = popNone
 			return m.deleteSelected()
@@ -458,6 +476,10 @@ func (m *model) key(k tea.KeyMsg) tea.Cmd {
 		return m.deleteSelected()
 	case "/":
 		m.openSearch()
+	case ":":
+		m.openCmdline("")
+	case "g":
+		m.openCmdline("goto ")
 	case "tab":
 		if m.sidebarShown() {
 			m.focusSide = true
@@ -466,7 +488,7 @@ func (m *model) key(k tea.KeyMsg) tea.Cmd {
 		m.setStatus("", false)
 		return m.startSync("Synced")
 	case "?":
-		m.popup = popHelp
+		m.popup, m.helpTop = popHelp, 0
 	case "esc":
 		m.sel, m.slot = "", -1
 	}
@@ -530,6 +552,10 @@ func (m *model) enter() tea.Cmd {
 	case vMonth:
 		if e, ok := m.findEvent(m.sel); ok {
 			m.detail, m.popup = e, popDetail
+			return nil
+		}
+		if len(m.dayEvents(m.day)) > 0 {
+			m.openDayList()
 			return nil
 		}
 		m.view = vDay
@@ -627,17 +653,27 @@ func (m *model) deleteSelected() tea.Cmd {
 				}
 				return nil
 			}}
-	} else {
-		m.confirm = &confirmState{
-			text:    fmt.Sprintf("Delete %q on %s?", e.Title, describeWhen(e)),
-			options: []string{"y Delete", "esc Cancel"},
-			act: func(key string) tea.Cmd {
-				if key == "y" || key == "enter" {
-					return m.deleteEvent(e, true)
-				}
-				return nil
-			}}
+		m.popup = popConfirm
+		return nil
 	}
+	return m.confirmDelete(e, true)
+}
+
+// confirmDelete asks before deleting e (all of it, when it repeats).
+func (m *model) confirmDelete(e Event, all bool) tea.Cmd {
+	text := fmt.Sprintf("Delete %q on %s?", e.Title, describeWhen(e))
+	if e.Repeats && all {
+		text = fmt.Sprintf("Delete every %q?", e.Title)
+	}
+	m.confirm = &confirmState{
+		text:    text,
+		options: []string{"y Delete", "esc Cancel"},
+		act: func(key string) tea.Cmd {
+			if key == "y" {
+				return m.deleteEvent(e, all)
+			}
+			return nil
+		}}
 	m.popup = popConfirm
 	return nil
 }
@@ -645,24 +681,7 @@ func (m *model) deleteSelected() tea.Cmd {
 func (m *model) deleteEvent(e Event, all bool) tea.Cmd {
 	m.sel = ""
 	return m.write(fmt.Sprintf("Deleted %q", e.Title), func(s *Store) error {
-		cal := s.Calendar(e.Calendar)
-		if cal == nil {
-			return errors.New("the calendar is gone")
-		}
-		obj, ok := cal.Objects[e.Href]
-		if !ok {
-			return errors.New("the event is gone")
-		}
-		if e.Repeats && !all {
-			data, err := deleteOccurrenceICS(obj.Data, e)
-			if err != nil {
-				return err
-			}
-			s.Queue(Change{Op: "put", Calendar: cal.Href, Href: e.Href, ETag: obj.ETag, Data: data, Title: e.Title})
-			return nil
-		}
-		s.Queue(Change{Op: "delete", Calendar: cal.Href, Href: e.Href, ETag: obj.ETag, Title: e.Title})
-		return nil
+		return queueDelete(s, e, all)
 	})
 }
 
@@ -814,4 +833,104 @@ func alertText(min int) string {
 		return fmt.Sprintf("%d hours before", min/60)
 	}
 	return fmt.Sprintf("%d minutes before", min)
+}
+
+// --- the day list (month view) ---------------------------------------------------
+
+// dayListState is a day's events in a list, as Calendar's popover in the
+// month view, so every event can be reached from the keyboard.
+type dayListState struct {
+	events []Event
+	sel    int
+}
+
+func (m *model) openDayList() {
+	evs := m.dayEvents(m.day)
+	st := &dayListState{events: evs}
+	for i, e := range evs {
+		if e.ID == m.sel {
+			st.sel = i
+		}
+	}
+	m.dayList = st
+	if len(evs) > 0 {
+		m.sel = evs[st.sel].ID
+	}
+	m.popup = popDayList
+}
+
+func (m *model) dayListKey(s string) tea.Cmd {
+	st := m.dayList
+	switch s {
+	case "esc", "q":
+		m.popup = popNone
+	case "up", "k":
+		st.sel = max(0, st.sel-1)
+	case "down", "j":
+		st.sel = min(len(st.events)-1, st.sel+1)
+	case "enter", "o":
+		if len(st.events) > 0 {
+			m.detail, m.popup = st.events[st.sel], popDetail
+		}
+		return nil
+	case "e":
+		m.popup = popNone
+		return m.editSelected()
+	case "x", "delete", "backspace":
+		m.popup = popNone
+		return m.deleteSelected()
+	case "n":
+		m.popup = popNone
+		m.newEvent()
+		return nil
+	case "1", "d":
+		m.popup, m.view, m.follow = popNone, vDay, true
+		return nil
+	case ":":
+		m.openCmdline("")
+		return nil
+	}
+	if len(st.events) > 0 {
+		m.sel = st.events[st.sel].ID
+	}
+	return nil
+}
+
+func (m *model) outputKey(s string) tea.Cmd {
+	o := m.output
+	switch s {
+	case "up", "k":
+		o.top = max(0, o.top-1)
+	case "down", "j":
+		o.top = min(max(0, len(o.lines)-1), o.top+1)
+	case "pgup", "ctrl+u":
+		o.top = max(0, o.top-10)
+	case "pgdown", "ctrl+d", " ":
+		o.top = min(max(0, len(o.lines)-1), o.top+10)
+	case ":":
+		m.openCmdline("")
+	default:
+		m.popup = popNone
+	}
+	return nil
+}
+
+func (m *model) helpKey(s string) tea.Cmd {
+	switch s {
+	case "up", "k":
+		m.helpTop = max(0, m.helpTop-1)
+	case "down", "j":
+		m.helpTop++
+	case "pgup", "ctrl+u":
+		m.helpTop = max(0, m.helpTop-10)
+	case "pgdown", "ctrl+d", " ":
+		m.helpTop += 10
+	case "g", "home":
+		m.helpTop = 0
+	case ":":
+		m.openCmdline("")
+	default:
+		m.popup = popNone
+	}
+	return nil
 }

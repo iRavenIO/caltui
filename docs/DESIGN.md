@@ -119,8 +119,22 @@ Keys (Calendar's own where they fit, vim keys as well):
 | `/` | search |
 | `tab` | the calendars in the sidebar: `space` shows or hides one |
 | `r` | sync now |
-| `?` | every key |
+| `g` | go to a day (`:goto `) |
+| `:` | the command line |
+| `?` | every key and command (scrolls) |
 | `q` | quit |
+
+Everything can be done from the keyboard. In the month view, enter on a
+day lists its events, so each one can be opened, edited or deleted.
+
+The command line works as in vim: `:` and a command, tab completes (names,
+calendars, settings), up and down go through the history (kept in
+`~/.local/share/caltui/history`). It takes every terminal command
+(`:add Lunch --at "mon 1pm"`, `:agenda --days 3`) and the window's own:
+`:goto WHEN`, `:today`, `:day` `:week` `:month` `:year`, `:new [TITLE]`,
+`:hide NAME`, `:unhide NAME`, `:set KEY VALUE`, `:help [COMMAND]`, `:q`.
+`:edit` and `:delete` without an ID act on the selected event; deleting
+asks first, as `x` does. What a command prints is shown in a box.
 
 Colours come from the calendars themselves (truecolor, with the nearest
 256 colours as a fallback), and the rest follows the terminal's theme.
@@ -136,7 +150,11 @@ caltui show WHEN [--json]       one day ("tomorrow", "2026-10-12")
 caltui search TEXT [--json]
 caltui add TITLE --at WHEN [--for 1h | --until WHEN] [--all-day]
            [--cal NAME] [--where TEXT] [--alert 15m] [--notes TEXT]
-caltui delete ID                (asks unless --yes)
+caltui edit ID [--title T] [--at WHEN] [--for 1h | --until WHEN] [--all-day | --timed]
+            [--cal NAME] [--where TEXT] [--alert 15m|none] [--notes TEXT]
+            [--repeat EVERY|none] [--all]
+caltui delete ID [--all]        (asks unless --yes)
+caltui help [COMMAND]           every command, or one (also COMMAND --help)
 caltui calendars [--json]
 caltui sync
 caltui next [--json]            the next event (for a status bar)
