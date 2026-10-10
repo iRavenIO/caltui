@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"gitlab.com/koushamad/tuikit/account"
 	"gitlab.com/koushamad/tuikit/fsx"
 )
 
@@ -18,19 +19,20 @@ import (
 // the file as it was.
 
 type Config struct {
-	Account         string       // the first Apple ID (the "account" line)
-	Accounts        []Account    // every account: account, icloud and google lines
-	PasswordCommand string       // a command that prints the app-specific password
+	Account         string       // an old "account" line (moved to the shared list)
+	Accounts        []Account    // the shared accounts (tuikit's ~/.config/tui/accounts)
+	PasswordCommand string       // an old password_command (moved too)
 	DefaultCalendar string       // where new events go
 	DefaultAlert    int          // minutes before; -1 for none
 	WeekStart       time.Weekday // Monday or Sunday
 	DayStart        int          // the hour the day and week views scroll to
 	Colors          bool
+
+	oldAccounts        []Account // account lines caltui kept before the shared list
+	oldPasswordCommand string
 }
 
 var configKeys = map[string]string{
-	"account":          "the first iCloud account's Apple ID",
-	"password_command": "a command that prints the app-specific password",
 	"default_calendar": "where new events go",
 	"default_alert":    "an alert before new events: 15m, 1h, none",
 	"week_start":       "monday or sunday",
@@ -57,7 +59,7 @@ func loadConfig() (Config, error) {
 	cfg := defaultConfig()
 	f, err := os.Open(configPath())
 	if errors.Is(err, os.ErrNotExist) {
-		return cfg, nil
+		return cfg, cfg.loadAccounts()
 	}
 	if err != nil {
 		return cfg, err
@@ -73,7 +75,22 @@ func loadConfig() (Config, error) {
 			return cfg, fmt.Errorf("%s line %d: %v", configPath(), n, err)
 		}
 	}
-	return cfg, sc.Err()
+	if err := sc.Err(); err != nil {
+		return cfg, err
+	}
+	return cfg, cfg.loadAccounts()
+}
+
+// loadAccounts moves caltui's own old accounts over, then reads the shared
+// list.
+func (c *Config) loadAccounts() error {
+	adoptOldAccounts(c)
+	list, opts, err := account.Load()
+	if err != nil {
+		return err
+	}
+	c.Accounts, c.PasswordCommand = list, opts.PasswordCommand
+	return nil
 }
 
 func configLine(line string) (key, val string, ok bool) {
@@ -87,16 +104,13 @@ func configLine(line string) (key, val string, ok bool) {
 
 func (c *Config) set(key, val string) error {
 	switch key {
-	case "account":
+	case "account": // before the shared accounts
 		c.Account = val
-		c.addAccount(Account{Kind: kindICloud, User: val})
+		c.oldAccounts = append(c.oldAccounts, Account{Kind: kindICloud, User: val})
 	case kindICloud, kindGoogle:
-		if val == "" {
-			return fmt.Errorf("%s needs an address", key)
-		}
-		c.addAccount(Account{Kind: key, User: val})
-	case "password_command":
-		c.PasswordCommand = val
+		c.oldAccounts = append(c.oldAccounts, Account{Kind: key, User: val})
+	case "password_command": // before the shared accounts
+		c.oldPasswordCommand = val
 	case "default_calendar":
 		c.DefaultCalendar = val
 	case "default_alert":

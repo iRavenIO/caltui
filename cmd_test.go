@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"gitlab.com/koushamad/tuikit/account"
 )
 
 // testApp is the commands against a fake iCloud, on Saturday 10 October
@@ -20,7 +22,7 @@ type testApp struct {
 func newTestApp(t *testing.T) *testApp {
 	isolateConfig(t)
 	f := newFakeICloud(t)
-	setConfigValue("account", f.user)
+	signIn(t, kindICloud, f.user)
 	out := &strings.Builder{}
 	a := &app{out: out, err: &strings.Builder{}, in: bufio.NewReader(strings.NewReader("")),
 		now:     func() time.Time { return time.Date(2026, 10, 10, 11, 20, 0, 0, ams) },
@@ -162,7 +164,7 @@ func TestCommandsOfflineAndLoggedOut(t *testing.T) {
 		t.Fatal("the outbox was not sent")
 	}
 
-	setConfigValue("account", "")
+	account.Remove(account.Account{Kind: kindICloud, User: ta.f.user})
 	if _, err := ta.cmd("today"); err == nil || !strings.Contains(err.Error(), "caltui login") {
 		t.Fatalf("logged out: %v", err)
 	}

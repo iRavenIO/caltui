@@ -12,6 +12,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"gitlab.com/koushamad/tuikit/auth"
 	"gitlab.com/koushamad/tuikit/ui"
 	"golang.org/x/term"
 )
@@ -85,23 +86,23 @@ func dispatch(cmd string, args []string) error {
 		if err != nil {
 			return err
 		}
-		lio := loginIO{in: bufio.NewReader(os.Stdin), out: os.Stdout, server: iCloudURL, keychain: true}
+		lio := auth.IO{Tool: "caltui", In: bufio.NewReader(os.Stdin), Out: os.Stdout, Keychain: true}
 		if term.IsTerminal(int(os.Stdin.Fd())) {
-			lio.open = openURL
-			if canReadClipboard() {
-				lio.clipboard = readClipboard
+			lio.Open = auth.OpenURL
+			if auth.CanReadClipboard() {
+				lio.Clipboard = auth.ReadClipboard
 			}
-			lio.secret = func(watch func() (string, bool)) (string, error) {
-				pw, err := readSecret(os.Stdin, os.Stdout, watch)
+			lio.Secret = func(watch func() (string, bool)) (string, error) {
+				pw, err := auth.ReadSecret(os.Stdin, os.Stdout, watch)
 				if err == nil && pw != "" {
-					fmt.Printf("   (%d characters)\n", len([]rune(cleanPassword(pw))))
+					fmt.Printf("   (%d characters)\n", len([]rune(auth.CleanPassword(pw))))
 				}
 				return pw, err
 			}
 		} else {
 			// Piped in (scripts): the Apple ID line, then the password line.
-			lio.secret = func(func() (string, bool)) (string, error) {
-				line, err := lio.in.ReadString('\n')
+			lio.Secret = func(func() (string, bool)) (string, error) {
+				line, err := lio.In.ReadString('\n')
 				if line == "" {
 					return "", err
 				}

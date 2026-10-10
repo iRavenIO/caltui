@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/zalando/go-keyring"
+	"gitlab.com/koushamad/tuikit/auth"
 )
 
 // fakeGoogle stands in for Google: the OAuth token endpoint, the Calendar
@@ -33,15 +34,17 @@ type fakeGoogle struct {
 
 func newFakeGoogle(t *testing.T) *fakeGoogle {
 	g := &fakeGoogle{dav: newFakeICloud(t), email: "kousha@gmail.com", refresh: "refresh-1", access: "access-1",
-		codes: map[string]bool{}, granted: googleScope + " openid email"}
+		codes: map[string]bool{}, granted: auth.ScopeCalendar + " openid email"}
 	g.srv = httptest.NewServer(http.HandlerFunc(g.serve))
 	t.Cleanup(g.srv.Close)
-	old := [4]string{googleCalDAV, googleAPI, googleAuthURL, googleToken}
+	old := [4]string{googleCalDAV, googleAPI, auth.GoogleAuthURL, auth.GoogleTokenURL}
 	googleCalDAV, googleAPI = g.srv.URL+"/caldav/v2/", g.srv.URL+"/calendar/v3/"
-	googleAuthURL, googleToken = g.srv.URL+"/auth", g.srv.URL+"/token"
-	t.Cleanup(func() { googleCalDAV, googleAPI, googleAuthURL, googleToken = old[0], old[1], old[2], old[3] })
-	t.Setenv("CALTUI_GOOGLE_CLIENT_ID", "test-client.apps.googleusercontent.com")
-	t.Setenv("CALTUI_GOOGLE_CLIENT_SECRET", "test-secret")
+	auth.GoogleAuthURL, auth.GoogleTokenURL = g.srv.URL+"/auth", g.srv.URL+"/token"
+	t.Cleanup(func() {
+		googleCalDAV, googleAPI, auth.GoogleAuthURL, auth.GoogleTokenURL = old[0], old[1], old[2], old[3]
+	})
+	t.Setenv("TUI_GOOGLE_CLIENT_ID", "test-client.apps.googleusercontent.com")
+	t.Setenv("TUI_GOOGLE_CLIENT_SECRET", "test-secret")
 	return g
 }
 
@@ -119,7 +122,7 @@ func (g *fakeGoogle) browser(t *testing.T) func(string) bool {
 		}
 		q := u.Query()
 		if q.Get("code_challenge_method") != "S256" || q.Get("access_type") != "offline" ||
-			!strings.Contains(q.Get("scope"), googleScope) || !strings.HasPrefix(q.Get("redirect_uri"), "http://127.0.0.1:") {
+			!strings.Contains(q.Get("scope"), auth.ScopeCalendar) || !strings.HasPrefix(q.Get("redirect_uri"), "http://127.0.0.1:") {
 			t.Errorf("sign-in page asked for: %v", q)
 		}
 		g.codes["code-1"] = true
@@ -138,16 +141,16 @@ func TestGoogleSignInAndCalendars(t *testing.T) {
 	g := newFakeGoogle(t)
 	var out strings.Builder
 	cfg, _ := loadConfig()
-	err := login(context.Background(), loginIO{in: bufio.NewReader(strings.NewReader("")), out: &out,
-		open: g.browser(t), keychain: true}, cfg, kindGoogle)
+	err := login(context.Background(), auth.IO{In: bufio.NewReader(strings.NewReader("")), Out: &out,
+		Open: g.browser(t), Keychain: true}, cfg, kindGoogle)
 	if err != nil {
 		t.Fatalf("login: %v\n%s", err, out.String())
 	}
-	if !strings.Contains(out.String(), "Signed in to Google as kousha@gmail.com with 2 calendars") || strings.Contains(out.String(), "refresh-1") {
+	if !strings.Contains(out.String(), "Signed in to Google as kousha@gmail.com") || strings.Contains(out.String(), "refresh-1") {
 		t.Fatalf("login said:\n%s", out.String())
 	}
-	if tok, _ := keyring.Get(keyringService, "google:kousha@gmail.com"); tok != "refresh-1" {
-		t.Fatalf("the refresh token was not kept: %q", tok)
+	if s := auth.GoogleScopes("kousha@gmail.com"); len(s) == 0 {
+		t.Fatal("the sign-in was not kept")
 	}
 	cfg, _ = loadConfig()
 	if len(cfg.Accounts) != 1 || cfg.Accounts[0].ID() != "google:kousha@gmail.com" {
@@ -163,8 +166,8 @@ func TestTwoAccounts(t *testing.T) {
 	isolateConfig(t)
 	g := newFakeGoogle(t)
 	ta := newTestApp(t) // iCloud, as before
-	keyring.Set(keyringService, "google:kousha@gmail.com", "refresh-1")
-	addConfigLine(kindGoogle, "kousha@gmail.com")
+	keyring.Set("old", "google:kousha@gmail.com", "refresh-1")
+	auth.Adopt("old", Account{Kind: kindGoogle, User: "kousha@gmail.com"}, []string{auth.ScopeCalendar})
 	ta.connect = func(cfg Config, a Account) (*Client, error) {
 		if a.Kind == kindGoogle {
 			return googleClient(a)
@@ -277,9 +280,9 @@ func TestGoogleSignInWithoutCalendarBox(t *testing.T) {
 	g.granted = "openid email" // the calendar box left empty
 	var out strings.Builder
 	cfg, _ := loadConfig()
-	err := login(context.Background(), loginIO{in: bufio.NewReader(strings.NewReader("")), out: &out,
-		open: g.browser(t), keychain: true}, cfg, kindGoogle)
-	if err == nil || !strings.Contains(err.Error(), "tick the box") {
+	err := login(context.Background(), auth.IO{In: bufio.NewReader(strings.NewReader("")), Out: &out,
+		Open: g.browser(t), Keychain: true}, cfg, kindGoogle)
+	if err == nil || !strings.Contains(err.Error(), "tick") || !strings.Contains(err.Error(), "calendars") {
 		t.Fatalf("a missing calendar permission must be said at sign-in: %v", err)
 	}
 	if cfg, _ := loadConfig(); len(cfg.Accounts) != 0 {

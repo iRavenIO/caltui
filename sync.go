@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"strings"
 
+	"gitlab.com/koushamad/tuikit/auth"
 	"gitlab.com/koushamad/tuikit/dav"
 )
 
@@ -70,7 +71,7 @@ func (s *Store) Sync(ctx context.Context, accounts []Account, connect connector)
 	var cals []*CalState
 	for _, a := range accounts {
 		synced, err := s.syncAccount(ctx, a, clientOf, &rep)
-		if errors.Is(err, ErrAuth) && !strings.Contains(err.Error(), "caltui login") {
+		if (errors.Is(err, ErrAuth) || errors.Is(err, auth.ErrNotSignedIn)) && !strings.Contains(err.Error(), "caltui login") {
 			err = fmt.Errorf("%w; sign in again: caltui login %s", err, a.Kind)
 		}
 		if err != nil {

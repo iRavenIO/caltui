@@ -20,8 +20,8 @@ func uiFixture(t *testing.T, w, h int) (*model, *fakeICloud) {
 	old := iCloudURL
 	iCloudURL = f.front.URL
 	t.Cleanup(func() { iCloudURL = old })
-	t.Setenv("CALTUI_PASSWORD", f.pass)
-	setConfigValue("account", f.user)
+	t.Setenv("TUI_PASSWORD", f.pass)
+	signIn(t, kindICloud, f.user)
 
 	c := NewClient(f.front.URL, f.user, f.pass)
 	ctx := context.Background()
