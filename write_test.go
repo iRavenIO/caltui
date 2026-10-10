@@ -47,7 +47,7 @@ X-APPLE-STRUCTURED-LOCATION;VALUE=URI;X-TITLE=Office:geo:52.37,4.89
 SEQUENCE:2
 END:VEVENT`)
 	e := occurrences(t, data, time.Date(2026, 10, 13, 0, 0, 0, 0, ams), time.Date(2026, 10, 14, 0, 0, 0, 0, ams))[0]
-	out, err := editEventICS(data, e, Draft{Title: "Meeting (moved)", Start: e.Start.Add(time.Hour), End: e.End.Add(time.Hour), Alert: -1})
+	out, err := editEventICS(data, e, Draft{Title: "Meeting (moved)", Start: e.Start.Add(time.Hour), End: e.End.Add(time.Hour), Alert: alertKeep, Repeat: repeatKeep})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,7 +72,7 @@ END:VEVENT`)
 	from, to := time.Date(2026, 10, 1, 0, 0, 0, 0, ams), time.Date(2026, 10, 27, 0, 0, 0, 0, ams)
 	occ := occurrences(t, data, from, to)
 	second := occ[1] // 10-12
-	edited, err := editEventICS(data, second, Draft{Title: "Standup (late)", Start: second.Start.Add(2 * time.Hour), End: second.End.Add(2 * time.Hour), Alert: -1})
+	edited, err := editEventICS(data, second, Draft{Title: "Standup (late)", Start: second.Start.Add(2 * time.Hour), End: second.End.Add(2 * time.Hour), Alert: alertKeep})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,5 +95,22 @@ END:VEVENT`)
 		if e.Start.Day() == 12 {
 			t.Fatal("the deleted occurrence is still there")
 		}
+	}
+}
+
+func TestEditRepeatAndAlertChoices(t *testing.T) {
+	start := time.Date(2026, 10, 12, 9, 0, 0, 0, ams)
+	_, data, _ := newEventICS(Draft{Title: "Gym", Start: start, End: start.Add(time.Hour), Alert: 10, Repeat: "weekly"}, time.Now())
+	data = strings.Replace(data, "FREQ=WEEKLY", "FREQ=WEEKLY;BYDAY=MO,WE", 1)
+	master := occurrences(t, data, start, start.AddDate(0, 0, 1))[0]
+	master.Recurrence = time.Time{}
+
+	kept, err := editEventICS(data, master, Draft{Title: "Gym!", Start: start, End: start.Add(time.Hour), Alert: alertKeep, Repeat: repeatKeep})
+	if err != nil || !strings.Contains(kept, "BYDAY=MO,WE") || !strings.Contains(kept, "TRIGGER") {
+		t.Fatalf("keep must leave the rule and the alert:\n%s", kept)
+	}
+	none, _ := editEventICS(data, master, Draft{Title: "Gym", Start: start, End: start.Add(time.Hour), Alert: alertNone, Repeat: ""})
+	if strings.Contains(none, "RRULE") || strings.Contains(none, "VALARM") {
+		t.Fatalf("none must remove the rule and the alerts:\n%s", none)
 	}
 }

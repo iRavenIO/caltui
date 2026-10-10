@@ -7,7 +7,10 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"time"
 
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 	"golang.org/x/term"
 )
 
@@ -50,7 +53,7 @@ func main() {
 func dispatch(cmd string, args []string) error {
 	switch cmd {
 	case "":
-		return errors.New("the window is not built yet; see caltui help")
+		return runWindow()
 	case "-h", "--help", "help":
 		fmt.Print(usage)
 		return nil
@@ -99,6 +102,26 @@ func dispatch(cmd string, args []string) error {
 		return err
 	}
 	return fmt.Errorf("unknown command %q; see caltui help", cmd)
+}
+
+func runWindow() error {
+	if !term.IsTerminal(int(os.Stdout.Fd())) {
+		return errors.New("the window needs a terminal; see caltui help for the commands")
+	}
+	cfg, err := loadConfig()
+	if err != nil {
+		return err
+	}
+	mode := colors256
+	switch {
+	case !cfg.Colors || os.Getenv("NO_COLOR") != "":
+		mode = colorsOff
+	case strings.Contains(os.Getenv("COLORTERM"), "truecolor") || strings.Contains(os.Getenv("COLORTERM"), "24bit"):
+		mode = colorsTrue
+	}
+	m := newModel(cfg, time.Now, mode, lipgloss.HasDarkBackground())
+	_, err = tea.NewProgram(m, tea.WithAltScreen(), tea.WithMouseCellMotion()).Run()
+	return err
 }
 
 func configCmd(args []string) error {

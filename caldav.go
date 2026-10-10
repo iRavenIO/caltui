@@ -23,7 +23,8 @@ import (
 // iCloud moves each account to its own pNN-caldav.icloud.com host and Go
 // does not carry the header across such a redirect.
 
-const iCloudURL = "https://caldav.icloud.com/"
+// iCloudURL is where CalDAV starts; tests point it at a fake iCloud.
+var iCloudURL = "https://caldav.icloud.com/"
 
 type Client struct {
 	base     string

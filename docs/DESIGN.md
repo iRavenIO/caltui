@@ -107,16 +107,17 @@ Keys (Calendar's own where they fit, vim keys as well):
 
 | Key | |
 |---|---|
-| `1` `2` `3` `4` | Day, Week, Month, Year |
+| `1` `2` `3` `4` (`d` `w` `m` `y`) | Day, Week, Month, Year |
 | `t` | today |
-| `←` `→` (`h` `l`) | previous / next day, week, month or year |
-| `↑` `↓` (`k` `j`) | move the selection |
-| `enter` | open the selected event |
+| `←` `→` (`h` `l`) | the previous / next day (the week or month follows) |
+| `↑` `↓` (`k` `j`) | the previous / next event of the day; a week in month and year |
+| `[` `]`, `pgup` `pgdn` | the previous / next day, week, month or year |
+| `ctrl-u` `ctrl-d` | scroll the hours |
+| `enter` | open the selected event (or the day, or the month) |
 | `n` | new event (at the selected time) |
-| `e` | edit, `delete` / `x` remove (asks first) |
+| `e` | edit, `x` / `delete` remove (asks first; a repeat asks "only this one or all") |
 | `/` | search |
-| `space` | show or hide a calendar (in the sidebar) |
-| `tab` | between the sidebar and the calendar |
+| `tab` | the calendars in the sidebar: `space` shows or hides one |
 | `r` | sync now |
 | `?` | every key |
 | `q` | quit |

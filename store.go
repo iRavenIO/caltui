@@ -122,17 +122,22 @@ func (s *Store) Calendar(ref string) *CalState {
 // Events gives the occurrences in [from, to) of the shown calendars (all
 // of them with all), sorted by start.
 func (s *Store) Events(from, to time.Time, local *time.Location, all bool) []Event {
+	return collectEvents(s.Calendars, from, to, all, func(o Object) []vevent {
+		vs, _ := parseObject(o.Data, local)
+		return vs // one unreadable event must not hide the others
+	})
+}
+
+// collectEvents expands the objects of calendars into the occurrences in
+// [from, to): all-day first on a day, then by start and title.
+func collectEvents(cals []*CalState, from, to time.Time, all bool, parse func(Object) []vevent) []Event {
 	var out []Event
-	for _, c := range s.Calendars {
+	for _, c := range cals {
 		if c.Hidden && !all {
 			continue
 		}
 		for _, o := range c.Objects {
-			vs, err := parseObject(o.Data, local)
-			if err != nil {
-				continue // one unreadable event must not hide the others
-			}
-			out = append(out, expand(vs, o, c.Href, from, to)...)
+			out = append(out, expand(parse(o), o, c.Href, from, to)...)
 		}
 	}
 	sort.SliceStable(out, func(i, j int) bool {
@@ -145,6 +150,33 @@ func (s *Store) Events(from, to time.Time, local *time.Location, all bool) []Eve
 		return out[i].Title < out[j].Title
 	})
 	return out
+}
+
+// loadSnapshot reads the cache without taking its lock (it is replaced
+// atomically, so a read never sees half of it), for the window to show
+// while a sync holds the lock.
+func loadSnapshot() (*Store, time.Time, error) {
+	fi, err := os.Stat(storePath())
+	if errors.Is(err, os.ErrNotExist) {
+		return &Store{}, time.Time{}, nil
+	}
+	if err != nil {
+		return nil, time.Time{}, err
+	}
+	data, err := os.ReadFile(storePath())
+	if err != nil {
+		return nil, time.Time{}, err
+	}
+	s := &Store{}
+	if err := json.Unmarshal(data, s); err != nil {
+		return nil, time.Time{}, err
+	}
+	for _, c := range s.Calendars {
+		if c.Objects == nil {
+			c.Objects = map[string]Object{}
+		}
+	}
+	return s, fi.ModTime(), nil
 }
 
 // Queue records a change: it shows in the cache at once and waits in the

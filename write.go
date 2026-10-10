@@ -25,9 +25,15 @@ type Draft struct {
 	AllDay   bool
 	Location string
 	Notes    string
-	Alert    int    // minutes before; -1 for none
-	Repeat   string // "", "daily", "weekly", "monthly", "yearly"
+	Alert    int    // minutes before; alertNone, or alertKeep to leave an edited event's alerts
+	Repeat   string // "", "daily", "weekly", "monthly", "yearly", or repeatKeep
 }
+
+const (
+	alertNone  = -1
+	alertKeep  = -2
+	repeatKeep = "keep" // an edit leaves the event's own rule (it may be more than caltui shows)
+)
 
 // newEventICS writes a new event and returns its UID and data.
 func newEventICS(d Draft, now time.Time) (string, string, error) {
@@ -80,9 +86,22 @@ func applyDraft(c *ical.Component, d Draft) {
 	}
 	c.Props.Set(start)
 	c.Props.Set(end)
-	if d.Repeat != "" {
+	switch d.Repeat {
+	case repeatKeep:
+	case "":
+		c.Props.Del(ical.PropRecurrenceRule)
+	default:
 		c.Props.Set(&ical.Prop{Name: ical.PropRecurrenceRule, Params: ical.Params{},
 			Value: "FREQ=" + strings.ToUpper(d.Repeat)})
+	}
+	if d.Alert == alertNone {
+		var keep []*ical.Component
+		for _, ch := range c.Children {
+			if ch.Name != ical.CompAlarm {
+				keep = append(keep, ch)
+			}
+		}
+		c.Children = keep
 	}
 	if d.Alert >= 0 {
 		// One alert, as caltui shows it; others the event had are kept.
@@ -194,7 +213,7 @@ func editEventICS(data string, e Event, d Draft) (string, error) {
 		cal.Children = append(cal.Children, target)
 	}
 	if !e.Recurrence.IsZero() {
-		d.Repeat = "" // an occurrence never gets a rule of its own
+		d.Repeat = repeatKeep // an occurrence never gets a rule of its own
 	}
 	applyDraft(target, d)
 	return encodeCal(cal)
