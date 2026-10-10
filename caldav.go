@@ -34,6 +34,30 @@ type Client struct {
 	agent    string
 	slots    chan struct{} // at most 4 requests at a time
 	debug    io.Writer     // CALTUI_DEBUG: requests and answers, never the password
+	// token, when set, signs requests with an OAuth bearer token (Google)
+	// instead of the user and password (iCloud).
+	token func(ctx context.Context) (string, error)
+}
+
+// NewTokenClient is a client that signs in with OAuth tokens.
+func NewTokenClient(base string, token func(ctx context.Context) (string, error)) *Client {
+	c := NewClient(base, "", "")
+	c.token = token
+	return c
+}
+
+// sign adds the login to a request.
+func (c *Client) sign(req *http.Request) error {
+	if c.token == nil {
+		req.SetBasicAuth(c.user, c.password)
+		return nil
+	}
+	t, err := c.token(req.Context())
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+t)
+	return nil
 }
 
 func NewClient(base, user, password string) *Client {
@@ -48,8 +72,7 @@ func NewClient(base, user, password string) *Client {
 			if len(via) >= 5 {
 				return errors.New("too many redirects")
 			}
-			req.SetBasicAuth(c.user, c.password) // also on another host
-			return nil
+			return c.sign(req) // also on another host
 		},
 	}
 	return c
@@ -62,6 +85,7 @@ type Calendar struct {
 	Color     string `json:"color"` // #RRGGBB
 	CTag      string `json:"ctag"`
 	SyncToken string `json:"sync_token"`
+	ReadOnly  bool   `json:"read_only,omitempty"` // shown, not writable (a shared or holiday calendar)
 }
 
 // Object is one .ics resource on the server.
@@ -116,7 +140,9 @@ func (c *Client) do(ctx context.Context, method, ref string, headers map[string]
 		if err != nil {
 			return nil, nil, err
 		}
-		req.SetBasicAuth(c.user, c.password)
+		if err := c.sign(req); err != nil {
+			return nil, nil, err
+		}
 		req.Header.Set("User-Agent", c.agent)
 		if body != "" && headers["Content-Type"] == "" {
 			req.Header.Set("Content-Type", `application/xml; charset="utf-8"`)

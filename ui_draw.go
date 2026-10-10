@@ -157,18 +157,29 @@ func (m *model) drawSignIn(cv *canvas) {
 		{"caltui", style{bold: true}},
 		{"Apple Calendar in the terminal", style{faint: true}},
 		{"", style{}},
-		{"You are not signed in to iCloud.", style{}},
+		{"No calendar account yet.", style{}},
 		{"", style{}},
-		{"Press enter to sign in. caltui opens Apple's page in your", style{}},
-		{"browser, where you make an app-specific password; copy it", style{}},
-		{"and caltui takes it from the clipboard.", style{}},
+		{"i  iCloud: caltui opens Apple's page, where you make an", style{}},
+		{"   app-specific password; copy it and caltui takes it.", style{}},
+		{"g  Google: caltui opens Google's sign-in in your browser.", style{}},
 		{"", style{}},
-		{"enter sign in    q quit", style{faint: true}},
+		{"More accounts can be added later with :login.", style{faint: true}},
+		{"", style{}},
+		{"i iCloud    g Google    q quit", style{faint: true}},
 	}
+	// The title centred; the rest a block, centred as a whole.
 	y := max(0, (m.h-len(lines))/2)
+	bw := 0
+	for _, l := range lines[2:] {
+		bw = max(bw, runewidth.StringWidth(l.s))
+	}
+	bx := max(0, (m.w-bw)/2)
 	for i, l := range lines {
-		w := runewidth.StringWidth(l.s)
-		cv.text(max(0, (m.w-w)/2), y+i, l.s, l.st, m.w)
+		x := bx
+		if i < 2 {
+			x = max(0, (m.w-runewidth.StringWidth(l.s))/2)
+		}
+		cv.text(x, y+i, l.s, l.st, m.w-x)
 	}
 }
 
@@ -266,13 +277,22 @@ func (m *model) drawStatus(cv *canvas) {
 
 func (m *model) drawSidebar(cv *canvas, x, y, w, h int) {
 	ym := m.drawMiniMonth(cv, x+1, y, m.day, true)
-	cy := ym + 1
-	cv.text(x+1, cy, "iCloud", style{faint: true, bold: true}, w-2)
-	cy++
+	cy := ym
 	if m.store == nil {
 		return
 	}
+	account := "-"
 	for i, c := range m.store.Calendars {
+		if c.Account != account {
+			// Each account's calendars under its name, as in Calendar.
+			account = c.Account
+			cy++
+			if cy >= y+h {
+				break
+			}
+			cv.text(x+1, cy, m.cfg.accountLabel(c.Account), style{faint: true, bold: true}, w-2)
+			cy++
+		}
 		if cy >= y+h {
 			break
 		}
@@ -853,6 +873,7 @@ func helpLines() [][2]string {
 		{":search TEXT", "search"},
 		{":agenda [--days N]", "the coming days as a list (also :next, :calendars)"},
 		{":hide / :unhide NAME", "hide or show a calendar"},
+		{":login [icloud|google]", "add an account; :accounts lists them"},
 		{":set KEY VALUE", "a setting: week_start, day_start, default_alert ..."},
 		{":sync", "sync now"},
 		{":help COMMAND", "one command's options, e.g. :help add"},

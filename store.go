@@ -20,6 +20,7 @@ import (
 // CalState is one calendar in the cache.
 type CalState struct {
 	Calendar
+	Account string            `json:"account,omitempty"` // the account's ID
 	Hidden  bool              `json:"hidden,omitempty"`
 	Objects map[string]Object `json:"objects"` // by href
 }
@@ -36,11 +37,12 @@ type Change struct {
 
 // Store is the whole cache.
 type Store struct {
-	Account   string      `json:"account"`
-	Home      string      `json:"home"`
-	Calendars []*CalState `json:"calendars"`
-	Outbox    []Change    `json:"outbox,omitempty"`
-	Synced    time.Time   `json:"synced"`
+	Account   string            `json:"account,omitempty"` // before accounts: unused
+	Home      string            `json:"home,omitempty"`    // before accounts: the iCloud home
+	Homes     map[string]string `json:"homes,omitempty"`   // an iCloud account's calendar home, by ID
+	Calendars []*CalState       `json:"calendars"`
+	Outbox    []Change          `json:"outbox,omitempty"`
+	Synced    time.Time         `json:"synced"`
 
 	unlock func()
 }
@@ -85,7 +87,21 @@ func openStore() (*Store, error) {
 			c.Objects = map[string]Object{}
 		}
 	}
+	s.upgrade()
 	return s, nil
+}
+
+// upgrade gives a cache from before accounts (calendars without one) to
+// the first iCloud account, as soon as it is read.
+func (s *Store) upgrade() {
+	for _, c := range s.Calendars {
+		if c.Account == "" {
+			if cfg, err := loadConfig(); err == nil {
+				s.claimLegacy(cfg.Accounts)
+			}
+			return
+		}
+	}
 }
 
 // Save writes the cache; Close releases the lock.
@@ -176,6 +192,7 @@ func loadSnapshot() (*Store, time.Time, error) {
 			c.Objects = map[string]Object{}
 		}
 	}
+	s.upgrade()
 	return s, fi.ModTime(), nil
 }
 
@@ -205,6 +222,28 @@ func (s *Store) Queue(ch Change) {
 		}
 	}
 	s.Outbox = append(s.Outbox, ch)
+}
+
+// dropAccount forgets an account's calendars and its changes.
+func (s *Store) dropAccount(id string) {
+	var keep []*CalState
+	gone := map[string]bool{}
+	for _, c := range s.Calendars {
+		if c.Account == id {
+			gone[c.Href] = true
+			continue
+		}
+		keep = append(keep, c)
+	}
+	s.Calendars = keep
+	var out []Change
+	for _, ch := range s.Outbox {
+		if !gone[ch.Calendar] {
+			out = append(out, ch)
+		}
+	}
+	s.Outbox = out
+	delete(s.Homes, id)
 }
 
 func (s *Store) pending(href string) bool {

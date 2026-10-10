@@ -24,14 +24,14 @@ type app struct {
 	in       *bufio.Reader
 	now      func() time.Time
 	cfg      Config
-	connect  func(Config) (*Client, error)
+	connect  func(Config, Account) (*Client, error)
 	isTTY    bool
 }
 
 func newApp() *app {
 	fi, _ := os.Stdin.Stat()
 	return &app{out: os.Stdout, err: os.Stderr, in: bufio.NewReader(os.Stdin), now: time.Now,
-		connect: client, isTTY: fi != nil && fi.Mode()&os.ModeCharDevice != 0}
+		connect: accountClient, isTTY: fi != nil && fi.Mode()&os.ModeCharDevice != 0}
 }
 
 // run executes one command; ok is false when name is not one.
@@ -92,7 +92,7 @@ func parseArgs(fs *flag.FlagSet, args []string) ([]string, error) {
 // store opens the cache and syncs it when it is older than maxAge (0:
 // always). Being offline is not an error; the cache is used as it is.
 func (a *app) store(maxAge time.Duration) (*Store, error) {
-	if a.cfg.Account == "" && a.cfg.PasswordCommand == "" && os.Getenv("CALTUI_PASSWORD") == "" {
+	if !signedIn(a.cfg) {
 		return nil, errNoPassword
 	}
 	s, err := openStore()
@@ -109,19 +109,23 @@ func (a *app) store(maxAge time.Duration) (*Store, error) {
 }
 
 func (a *app) sync(s *Store) (SyncReport, error) {
-	c, err := a.connect(a.cfg)
-	if err != nil {
-		return SyncReport{}, err
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	rep, err := s.Sync(ctx, c)
+	rep, err := s.Sync(ctx, a.cfg.Accounts, func(acc Account) (*Client, error) { return a.connect(a.cfg, acc) })
 	if err != nil {
 		return rep, err
 	}
+	if len(rep.Failed) == len(a.cfg.Accounts) && len(rep.Failed) > 0 {
+		for _, err := range rep.Failed {
+			return rep, err // not one account could sync: say why
+		}
+	}
+	for id, err := range rep.Failed {
+		fmt.Fprintf(a.err, "caltui: %s: %v\n", a.cfg.accountLabel(id), err)
+	}
 	if rep.Offline {
 		if s.Synced.IsZero() {
-			return rep, errors.New("iCloud cannot be reached and nothing is cached yet")
+			return rep, errors.New("the calendars cannot be reached and nothing is cached yet")
 		}
 		fmt.Fprintf(a.err, "caltui: offline; showing the calendars as of %s\n", s.Synced.In(a.now().Location()).Format("Mon 2 Jan 15:04"))
 	}
@@ -319,15 +323,18 @@ func (a *app) cmdCalendars(args []string) error {
 	defer s.Close()
 	if *asJSON {
 		type cal struct {
-			Name   string `json:"name"`
-			Color  string `json:"color"`
-			Href   string `json:"href"`
-			Hidden bool   `json:"hidden"`
-			Events int    `json:"events"`
+			Name     string `json:"name"`
+			Account  string `json:"account"`
+			Writable bool   `json:"writable"`
+			Color    string `json:"color"`
+			Href     string `json:"href"`
+			Hidden   bool   `json:"hidden"`
+			Events   int    `json:"events"`
 		}
 		out := []cal{}
 		for _, c := range s.Calendars {
-			out = append(out, cal{c.Name, c.Color, c.Href, c.Hidden, len(c.Objects)})
+			out = append(out, cal{Name: calendarName(a.cfg, s, c), Account: a.cfg.accountLabel(c.Account), Writable: !c.ReadOnly,
+				Color: c.Color, Href: c.Href, Hidden: c.Hidden, Events: len(c.Objects)})
 		}
 		return a.encode(out)
 	}
@@ -336,7 +343,10 @@ func (a *app) cmdCalendars(args []string) error {
 		if c.Hidden {
 			mark = "  (hidden)"
 		}
-		fmt.Fprintf(a.out, "%s %s%s\n", a.dot(c.Color), c.Name, mark)
+		if c.ReadOnly {
+			mark += "  (read only)"
+		}
+		fmt.Fprintf(a.out, "%s %s%s\n", a.dot(c.Color), calendarName(a.cfg, s, c), mark)
 	}
 	return nil
 }
@@ -674,20 +684,71 @@ func (a *app) pickCalendar(s *Store, name string) (*CalState, error) {
 	if name == "" {
 		name = a.cfg.DefaultCalendar
 	}
-	if name != "" {
-		if c := s.Calendar(name); c != nil {
-			return c, nil
+	if name == "" {
+		for _, c := range s.Calendars {
+			if !c.ReadOnly {
+				return c, nil
+			}
 		}
+		return nil, errors.New("there are no calendars to write to yet; run caltui sync")
+	}
+	c, err := findCalendar(s, a.cfg, name)
+	if err != nil {
+		return nil, err
+	}
+	if c.ReadOnly {
+		return nil, fmt.Errorf("%s cannot be written to (it is shared to read only)", c.Name)
+	}
+	return c, nil
+}
+
+// findCalendar finds a calendar by name (any case), or ACCOUNT/NAME when
+// two accounts have one of that name ("Google/Work", "icloud/Home").
+func findCalendar(s *Store, cfg Config, name string) (*CalState, error) {
+	acct, cal, scoped := strings.Cut(name, "/")
+	if c := s.Calendar(name); c != nil && c.Href == name {
+		return c, nil
+	}
+	var hits []*CalState
+	for _, c := range s.Calendars {
+		if strings.EqualFold(c.Name, name) {
+			hits = append(hits, c)
+			continue
+		}
+		if scoped && strings.EqualFold(c.Name, cal) {
+			if a, err := cfg.findAccount(acct); err == nil && a.ID() == c.Account {
+				hits = append(hits, c)
+			} else if strings.EqualFold(cfg.accountLabel(c.Account), acct) {
+				hits = append(hits, c)
+			}
+		}
+	}
+	switch len(hits) {
+	case 1:
+		return hits[0], nil
+	case 0:
 		var names []string
 		for _, c := range s.Calendars {
-			names = append(names, c.Name)
+			names = append(names, calendarName(cfg, s, c))
 		}
 		return nil, fmt.Errorf("no calendar %q; there are: %s", name, strings.Join(names, ", "))
 	}
-	if len(s.Calendars) == 0 {
-		return nil, errors.New("there are no calendars yet; run caltui sync")
+	var names []string
+	for _, c := range hits {
+		names = append(names, cfg.accountLabel(c.Account)+"/"+c.Name)
 	}
-	return s.Calendars[0], nil
+	return nil, fmt.Errorf("%q is a calendar in more than one account: %s", name, strings.Join(names, ", "))
+}
+
+// calendarName is a calendar's name, with its account when another
+// account has a calendar of the same name.
+func calendarName(cfg Config, s *Store, c *CalState) string {
+	for _, o := range s.Calendars {
+		if o != c && strings.EqualFold(o.Name, c.Name) {
+			return cfg.accountLabel(c.Account) + "/" + c.Name
+		}
+	}
+	return c.Name
 }
 
 func (a *app) cmdDelete(args []string) error {
@@ -999,14 +1060,26 @@ commands do this by themselves when the cache is over a minute old.`,
 
 The next event that has not started, for a status bar: "14:00 Dentist
 (in 25 min)". --json prints it (or null).`,
-	"login": `caltui login
+	"login": `caltui login [icloud|google]
 
-Signs in to iCloud. caltui opens Apple's account page, where you make an
-app-specific password (your normal password does not work); when you copy
-it, caltui takes it from the clipboard. It is kept in the system keychain.`,
-	"logout": `caltui logout
+Adds an account; without a kind it asks. caltui holds several at once.
 
-Forgets the password and the cached calendars.`,
+iCloud: caltui opens Apple's account page, where you make an
+app-specific password (your normal password does not work); when you
+copy it, caltui takes it from the clipboard.
+
+Google: caltui opens Google's sign-in in the browser; choose the account
+and allow caltui, and the browser comes back to caltui by itself.
+
+Either sign-in is kept in the system keychain.`,
+	"accounts": `caltui accounts
+
+The accounts caltui is signed in to, with how many calendars each has.`,
+	"logout": `caltui logout [ACCOUNT]
+
+Signs out of one account and forgets its sign-in and cached calendars.
+ACCOUNT is icloud, google or an address; it may be left out when there
+is only one account.`,
 	"config": `caltui config [KEY [VALUE]]
 
 Without arguments, every setting and its value; with KEY, its value; with

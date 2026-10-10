@@ -83,7 +83,10 @@ func baseForm(m *model) *eventForm {
 	f.repeatV = []string{"", "daily", "weekly", "monthly", "yearly"}
 	if m.store != nil {
 		for _, c := range m.store.Calendars {
-			f.fields[ffCal].choices = append(f.fields[ffCal].choices, c.Name)
+			if c.ReadOnly {
+				continue // shared to read only: nothing can be put there
+			}
+			f.fields[ffCal].choices = append(f.fields[ffCal].choices, calendarName(m.cfg, m.store, c))
 			f.calHrefs = append(f.calHrefs, c.Href)
 		}
 	}

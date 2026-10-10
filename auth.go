@@ -29,8 +29,21 @@ var errNoPassword = errors.New("not logged in: run caltui login")
 
 func passwordFile() string { return filepath.Join(configDir(), "password") }
 
-// password finds the password and says where it came from.
-func password(cfg Config) (pw, source string, err error) {
+// password finds the first iCloud account's password.
+func password(cfg Config) (pw, source string, err error) { return passwordFor(cfg, cfg.Account) }
+
+// passwordFor finds an iCloud account's password and says where it came
+// from. password_command, CALTUI_PASSWORD and the password file belong to
+// the first account (the "account" line); every account has its own
+// keychain entry.
+func passwordFor(cfg Config, user string) (pw, source string, err error) {
+	first := cfg.Account == "" || strings.EqualFold(user, cfg.Account)
+	if user != "" && !first {
+		if pw, err := keyring.Get(keyringService, user); err == nil && pw != "" {
+			return pw, "keychain", nil
+		}
+		return "", "", fmt.Errorf("no password for %s: run caltui login icloud", user)
+	}
 	if cfg.PasswordCommand != "" {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
@@ -48,10 +61,10 @@ func password(cfg Config) (pw, source string, err error) {
 	if pw := os.Getenv("CALTUI_PASSWORD"); pw != "" {
 		return pw, "CALTUI_PASSWORD", nil
 	}
-	if cfg.Account == "" {
+	if user == "" {
 		return "", "", errNoPassword
 	}
-	if pw, err := keyring.Get(keyringService, cfg.Account); err == nil && pw != "" {
+	if pw, err := keyring.Get(keyringService, user); err == nil && pw != "" {
 		return pw, "keychain", nil
 	}
 	fi, err := os.Stat(passwordFile())
@@ -69,15 +82,6 @@ func password(cfg Config) (pw, source string, err error) {
 		return "", "", err
 	}
 	return strings.TrimSpace(string(data)), "file", nil
-}
-
-// client is a CalDAV client for the logged-in account.
-func client(cfg Config) (*Client, error) {
-	pw, _, err := password(cfg)
-	if err != nil {
-		return nil, err
-	}
-	return NewClient(iCloudURL, cfg.Account, pw), nil
 }
 
 // appleSecurityPage is where app-specific passwords are made.
@@ -98,7 +102,58 @@ type loginIO struct {
 // in the browser to make an app-specific password, which is taken from the
 // clipboard as soon as it is copied (or typed or pasted). It is checked
 // with iCloud before it is kept.
-func login(ctx context.Context, lio loginIO, cfg Config) error {
+// login adds an account: kind is "icloud", "google", or "" to ask.
+func login(ctx context.Context, lio loginIO, cfg Config, kind string) error {
+	if kind == "" {
+		fmt.Fprintln(lio.out, "Which account?  1  iCloud   2  Google")
+		fmt.Fprint(lio.out, "> ")
+		ans, _ := lio.in.ReadString('\n')
+		switch strings.ToLower(strings.TrimSpace(ans)) {
+		case "1", "icloud", "i", "apple":
+			kind = kindICloud
+		case "2", "google", "g", "gmail":
+			kind = kindGoogle
+		default:
+			return errors.New("not signed in: choose 1 (iCloud) or 2 (Google)")
+		}
+		fmt.Fprintln(lio.out)
+	}
+	switch kind {
+	case kindGoogle:
+		return loginGoogle(ctx, lio, cfg)
+	case kindICloud:
+		return loginICloud(ctx, lio, cfg)
+	}
+	return fmt.Errorf("caltui signs in to icloud or google, not %q", kind)
+}
+
+func loginGoogle(ctx context.Context, lio loginIO, cfg Config) error {
+	fmt.Fprintln(lio.out, "Sign in to Google")
+	fmt.Fprintln(lio.out)
+	user, refresh, err := googleSignIn(ctx, lio)
+	if err != nil {
+		return err
+	}
+	where, err := keepGoogleToken(lio, user, refresh)
+	if err != nil {
+		return err
+	}
+	if err := addConfigLine(kindGoogle, user); err != nil {
+		return err
+	}
+	c, err := googleClient(Account{Kind: kindGoogle, User: user})
+	if err != nil {
+		return err
+	}
+	cals, err := googleCalendars(ctx, c)
+	if err != nil {
+		return fmt.Errorf("signed in as %s, but the calendars could not be read: %v", user, err)
+	}
+	fmt.Fprintf(lio.out, "\nSigned in to Google as %s with %d calendars. The sign-in is in %s.\n", user, len(cals), where)
+	return nil
+}
+
+func loginICloud(ctx context.Context, lio loginIO, cfg Config) error {
 	fmt.Fprintln(lio.out, "Sign in to iCloud")
 	fmt.Fprintln(lio.out)
 	prompt := "1. Your Apple ID (the email you sign in to iCloud with): "
@@ -221,29 +276,64 @@ func keepLogin(lio loginIO, cfg Config, account, pw string, cals int) error {
 		}
 		where = passwordFile()
 	}
-	if err := setConfigValue("account", account); err != nil {
+	// The first iCloud account is the "account" line; more are added.
+	if cfg.Account == "" || strings.EqualFold(cfg.Account, account) {
+		if err := setConfigValue("account", account); err != nil {
+			return err
+		}
+	} else if err := addConfigLine(kindICloud, account); err != nil {
 		return err
-	}
-	if account != cfg.Account {
-		// Another account: the old cache is not this one's.
-		os.Remove(storePath())
 	}
 	fmt.Fprintf(lio.out, "\nLogged in as %s with %d calendars. The password is in %s.\n", account, cals, where)
 	return nil
 }
 
-// logout forgets the password and the cached calendars.
-func logout(out io.Writer, cfg Config) error {
-	if cfg.Account != "" {
-		_ = keyring.Delete(keyringService, cfg.Account)
+// logout signs out of one account (ref: "google", an address, ...; may be
+// "" when there is only one) and forgets its sign-in and its calendars.
+func logout(out io.Writer, cfg Config, ref string) error {
+	if len(cfg.Accounts) == 0 {
+		fmt.Fprintln(out, "Not signed in to any account.")
+		return nil
 	}
-	os.Remove(passwordFile())
-	os.Remove(storePath())
-	if err := setConfigValue("account", ""); err != nil {
-		return err
+	var a Account
+	if ref == "" {
+		if len(cfg.Accounts) > 1 {
+			return errors.New("which account? caltui logout google, caltui logout icloud (caltui accounts lists them)")
+		}
+		a = cfg.Accounts[0]
+	} else {
+		var err error
+		if a, err = cfg.findAccount(ref); err != nil {
+			return err
+		}
 	}
-	fmt.Fprintln(out, "Logged out; the password and the cached calendars are gone.")
-	if cfg.PasswordCommand != "" {
+	switch a.Kind {
+	case kindGoogle:
+		forgetGoogleToken(a.User)
+		if err := removeConfigLine(kindGoogle, a.User); err != nil {
+			return err
+		}
+	case kindICloud:
+		_ = keyring.Delete(keyringService, a.User)
+		if strings.EqualFold(a.User, cfg.Account) {
+			os.Remove(passwordFile())
+			if err := setConfigValue("account", ""); err != nil {
+				return err
+			}
+		}
+		if err := removeConfigLine(kindICloud, a.User); err != nil {
+			return err
+		}
+	}
+	if len(cfg.Accounts) == 1 {
+		os.Remove(storePath())
+	} else if s, err := openStore(); err == nil {
+		s.dropAccount(a.ID())
+		_ = s.Save()
+		s.Close()
+	}
+	fmt.Fprintf(out, "Signed out of %s (%s); its sign-in and its cached calendars are gone.\n", kindName(a.Kind), a.User)
+	if a.Kind == kindICloud && cfg.PasswordCommand != "" && strings.EqualFold(a.User, cfg.Account) {
 		fmt.Fprintln(out, "password_command is still set in "+configPath()+".")
 	}
 	return nil

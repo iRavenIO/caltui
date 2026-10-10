@@ -24,7 +24,7 @@ func newTestApp(t *testing.T) *testApp {
 	out := &strings.Builder{}
 	a := &app{out: out, err: &strings.Builder{}, in: bufio.NewReader(strings.NewReader("")),
 		now:     func() time.Time { return time.Date(2026, 10, 10, 11, 20, 0, 0, ams) },
-		connect: func(Config) (*Client, error) { return NewClient(f.front.URL, f.user, f.pass), nil }}
+		connect: func(Config, Account) (*Client, error) { return NewClient(f.front.URL, f.user, f.pass), nil }}
 	return &testApp{app: a, f: f, out: out, t: t}
 }
 
@@ -147,7 +147,7 @@ func TestCommandsOfflineAndLoggedOut(t *testing.T) {
 	ta.must("sync")
 	down := NewClient(ta.f.front.URL, ta.f.user, ta.f.pass)
 	down.http.Transport = downNetwork{}
-	ta.connect = func(Config) (*Client, error) { return down, nil }
+	ta.connect = func(Config, Account) (*Client, error) { return down, nil }
 
 	out := ta.must("add", "Haircut", "--at", "tomorrow 10:00")
 	if !strings.Contains(out, "offline") || !strings.Contains(out, "Haircut") {
@@ -156,7 +156,7 @@ func TestCommandsOfflineAndLoggedOut(t *testing.T) {
 	if ev := ta.events("show", "tomorrow"); len(ev) != 1 {
 		t.Fatalf("an offline event shows: %+v", ev)
 	}
-	ta.connect = func(Config) (*Client, error) { return NewClient(ta.f.front.URL, ta.f.user, ta.f.pass), nil }
+	ta.connect = func(Config, Account) (*Client, error) { return NewClient(ta.f.front.URL, ta.f.user, ta.f.pass), nil }
 	ta.must("today") // any command sends the outbox
 	if len(ta.f.objects["home"]) != 1 {
 		t.Fatal("the outbox was not sent")

@@ -52,7 +52,7 @@ func TestSyncFetchesOnlyWhatChanged(t *testing.T) {
 	c.Put(ctx, work+"/b.ics", standup("b", "Review"), "")
 
 	s := freshStore(t)
-	rep, err := s.Sync(ctx, c)
+	rep, err := syncOne(ctx, s, c)
 	if err != nil || rep.Fetched != 2 || len(s.Calendars) != 2 {
 		t.Fatalf("first sync: %+v %v (%d calendars)", rep, err, len(s.Calendars))
 	}
@@ -62,7 +62,7 @@ func TestSyncFetchesOnlyWhatChanged(t *testing.T) {
 	}
 
 	// Nothing changed: no fetch at all.
-	if rep, _ := s.Sync(ctx, c); rep.Fetched != 0 || rep.Removed != 0 {
+	if rep, _ := syncOne(ctx, s, c); rep.Fetched != 0 || rep.Removed != 0 {
 		t.Fatalf("an unchanged account fetched: %+v", rep)
 	}
 
@@ -75,7 +75,7 @@ func TestSyncFetchesOnlyWhatChanged(t *testing.T) {
 			c.Delete(ctx, o.Href, o.ETag)
 		}
 	}
-	rep, err = s.Sync(ctx, c)
+	rep, err = syncOne(ctx, s, c)
 	if err != nil || rep.Fetched != 1 || rep.Removed != 1 {
 		t.Fatalf("sync after changes elsewhere: %+v %v", rep, err)
 	}
@@ -87,7 +87,7 @@ func TestSyncFetchesOnlyWhatChanged(t *testing.T) {
 	// The token is rejected: a full resync gives the same result.
 	f.rejectTk = true
 	c.Put(ctx, work+"/c.ics", standup("c", "Lunch"), "")
-	if rep, err := s.Sync(ctx, c); err != nil || rep.Fetched != 1 {
+	if rep, err := syncOne(ctx, s, c); err != nil || rep.Fetched != 1 {
 		t.Fatalf("full resync: %+v %v", rep, err)
 	}
 	if ev := s.Events(day, day.AddDate(0, 0, 1), time.UTC, false); len(ev) != 2 {
@@ -104,8 +104,8 @@ func TestSyncFetchesOnlyWhatChanged(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s2.Close()
-	if ev := s2.Events(day, day.AddDate(0, 0, 1), time.UTC, false); len(ev) != 2 || s2.Home == "" {
-		t.Fatalf("reopened: %+v home %q", ev, s2.Home)
+	if ev := s2.Events(day, day.AddDate(0, 0, 1), time.UTC, false); len(ev) != 2 || len(s2.Homes) != 1 {
+		t.Fatalf("reopened: %+v homes %v", ev, s2.Homes)
 	}
 	s2.Calendar("work").Hidden = true
 	if ev := s2.Events(day, day.AddDate(0, 0, 1), time.UTC, false); len(ev) != 0 {
@@ -118,7 +118,7 @@ func TestOutboxOfflineThenSent(t *testing.T) {
 	ctx := context.Background()
 	c := NewClient(f.front.URL, f.user, f.pass)
 	s := freshStore(t)
-	if _, err := s.Sync(ctx, c); err != nil {
+	if _, err := syncOne(ctx, s, c); err != nil {
 		t.Fatal(err)
 	}
 	home := s.Calendar("Home")
@@ -128,7 +128,7 @@ func TestOutboxOfflineThenSent(t *testing.T) {
 	dead := NewClient(f.front.URL, f.user, f.pass)
 	dead.http.Transport = downNetwork{}
 	s.Queue(Change{Op: "put", Calendar: home.Href, Href: href, Data: standup("new", "Dentist"), Title: "Dentist"})
-	rep, err := s.Sync(ctx, dead)
+	rep, err := syncOne(ctx, s, dead)
 	if err != nil || !rep.Offline || len(s.Outbox) != 1 {
 		t.Fatalf("offline: %+v %v outbox %d", rep, err, len(s.Outbox))
 	}
@@ -142,7 +142,7 @@ func TestOutboxOfflineThenSent(t *testing.T) {
 		t.Fatalf("two edits should be one create: %+v", s.Outbox)
 	}
 
-	rep, err = s.Sync(ctx, c)
+	rep, err = syncOne(ctx, s, c)
 	if err != nil || rep.Sent != 1 || len(s.Outbox) != 0 {
 		t.Fatalf("back online: %+v %v", rep, err)
 	}
@@ -154,7 +154,7 @@ func TestOutboxOfflineThenSent(t *testing.T) {
 	// Changed elsewhere meanwhile: our edit is refused, the server's wins.
 	c.Put(ctx, href, standup("new", "Moved by phone"), obj.ETag)
 	s.Queue(Change{Op: "put", Calendar: home.Href, Href: href, ETag: obj.ETag, Data: standup("new", "Mine"), Title: "Mine"})
-	rep, err = s.Sync(ctx, c)
+	rep, err = syncOne(ctx, s, c)
 	if err != nil || len(rep.Conflicts) != 1 || rep.Conflicts[0] != "Mine" {
 		t.Fatalf("conflict: %+v %v", rep, err)
 	}
@@ -176,4 +176,9 @@ type downNetwork struct{}
 
 func (downNetwork) RoundTrip(*http.Request) (*http.Response, error) {
 	return nil, errors.New("dial tcp: network is unreachable")
+}
+
+// syncOne syncs a store with one iCloud account through c.
+func syncOne(ctx context.Context, s *Store, c *Client) (SyncReport, error) {
+	return s.Sync(ctx, []Account{{Kind: kindICloud, User: "kousha@example.com"}}, func(Account) (*Client, error) { return c, nil })
 }

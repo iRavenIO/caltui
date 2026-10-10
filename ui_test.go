@@ -290,7 +290,7 @@ func TestNotSignedIn(t *testing.T) {
 	isolateConfig(t)
 	m := newModel(defaultConfig(), time.Now, colorsOff, true)
 	m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
-	if s := screen(m); !strings.Contains(s, "not signed in") || !strings.Contains(s, "enter sign in") {
+	if s := screen(m); !strings.Contains(s, "No calendar account yet") || !strings.Contains(s, "i iCloud    g Google") {
 		t.Fatalf("sign-in screen:\n%s", s)
 	}
 }

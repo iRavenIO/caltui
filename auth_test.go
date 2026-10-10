@@ -28,7 +28,7 @@ func runLogin(t *testing.T, f *fakeICloud, input, pass string, keychain bool) (s
 		in: bufio.NewReader(strings.NewReader(input)), out: &out,
 		secret: func(func() (string, bool)) (string, error) { return pass, nil },
 		server: f.front.URL, keychain: keychain,
-	}, cfg)
+	}, cfg, kindICloud)
 	return out.String(), err
 }
 
@@ -59,7 +59,7 @@ func TestLoginKeychain(t *testing.T) {
 	}
 
 	var out2 strings.Builder
-	if err := logout(&out2, cfg); err != nil {
+	if err := logout(&out2, cfg, ""); err != nil {
 		t.Fatal(err)
 	}
 	cfg, _ = loadConfig()
@@ -217,7 +217,7 @@ func TestLoginGuided(t *testing.T) {
 			}
 			return "", errors.New("the clipboard was never taken")
 		},
-	}, cfg)
+	}, cfg, kindICloud)
 	if err != nil {
 		t.Fatalf("guided login: %v\n%s", err, out.String())
 	}

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 	"time"
@@ -17,10 +18,13 @@ import (
 // version is set at build time: -ldflags "-X main.version=v0.1.0".
 var version = "dev"
 
-const usage = `caltui: Apple Calendar in the terminal, synced with iCloud
+const usage = `caltui: Apple Calendar in the terminal, for iCloud and Google
 
   caltui                          the calendar window
-  caltui login | logout           sign in to iCloud with an app-specific password
+  caltui login [icloud|google]    add an account: iCloud (app-specific password)
+                                  or Google (sign-in in the browser)
+  caltui logout [ACCOUNT]         remove one: caltui logout google
+  caltui accounts                 the accounts and their calendars
   caltui today [--json]           today's events
   caltui agenda [--days 7] [--from WHEN] [--json]
   caltui show WHEN [--json]       one day: tomorrow, fri, 2026-10-12
@@ -69,7 +73,7 @@ func dispatch(cmd string, args []string) error {
 	case "-v", "--version", "version":
 		fmt.Println("caltui", version)
 		return nil
-	case "login", "logout", "config":
+	case "login", "logout", "config", "accounts":
 		if len(args) > 0 && (args[0] == "-h" || args[0] == "--help") {
 			return printCommandHelp(os.Stdout, cmd)
 		}
@@ -103,13 +107,23 @@ func dispatch(cmd string, args []string) error {
 				return line, nil
 			}
 		}
-		return login(context.Background(), lio, cfg)
+		kind := ""
+		if len(args) > 0 {
+			kind = strings.ToLower(args[0])
+		}
+		return login(context.Background(), lio, cfg, kind)
 	case "logout":
 		cfg, err := loadConfig()
 		if err != nil {
 			return err
 		}
-		return logout(os.Stdout, cfg)
+		return logout(os.Stdout, cfg, strings.Join(args, " "))
+	case "accounts":
+		cfg, err := loadConfig()
+		if err != nil {
+			return err
+		}
+		return accountsCmd(os.Stdout, cfg)
 	case "config":
 		return configCmd(args)
 	}
@@ -185,4 +199,24 @@ func configValue(c Config, key string) string {
 		return "off"
 	}
 	return ""
+}
+
+func accountsCmd(w io.Writer, cfg Config) error {
+	if len(cfg.Accounts) == 0 {
+		fmt.Fprintln(w, "No accounts yet: caltui login icloud, or caltui login google.")
+		return nil
+	}
+	s, _, _ := loadSnapshot()
+	for _, a := range cfg.Accounts {
+		n := 0
+		if s != nil {
+			for _, c := range s.Calendars {
+				if c.Account == a.ID() {
+					n++
+				}
+			}
+		}
+		fmt.Fprintf(w, "%-7s %s  (%d calendars)\n", kindName(a.Kind), a.User, n)
+	}
+	return nil
 }

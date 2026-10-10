@@ -16,7 +16,8 @@ import (
 // the file as it was.
 
 type Config struct {
-	Account         string       // the Apple ID
+	Account         string       // the first Apple ID (the "account" line)
+	Accounts        []Account    // every account: account, icloud and google lines
 	PasswordCommand string       // a command that prints the app-specific password
 	DefaultCalendar string       // where new events go
 	DefaultAlert    int          // minutes before; -1 for none
@@ -26,7 +27,7 @@ type Config struct {
 }
 
 var configKeys = map[string]string{
-	"account":          "the Apple ID",
+	"account":          "the first iCloud account's Apple ID",
 	"password_command": "a command that prints the app-specific password",
 	"default_calendar": "where new events go",
 	"default_alert":    "an alert before new events: 15m, 1h, none",
@@ -86,6 +87,12 @@ func (c *Config) set(key, val string) error {
 	switch key {
 	case "account":
 		c.Account = val
+		c.addAccount(Account{Kind: kindICloud, User: val})
+	case kindICloud, kindGoogle:
+		if val == "" {
+			return fmt.Errorf("%s needs an address", key)
+		}
+		c.addAccount(Account{Kind: key, User: val})
 	case "password_command":
 		c.PasswordCommand = val
 	case "default_calendar":
@@ -154,6 +161,43 @@ func setConfigValue(key, val string) error {
 	}
 	if !done && val != "" {
 		out = append(out, key+" = "+val)
+	}
+	return writeFileAtomic(configPath(), []byte(strings.Join(out, "\n")+"\n"), 0o600)
+}
+
+// addConfigLine adds "key = val" unless it is there; removeConfigLine
+// takes every such line out. They keep the accounts, which may repeat.
+func addConfigLine(key, val string) error {
+	data, err := os.ReadFile(configPath())
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		if k, v, ok := configLine(line); ok && k == key && strings.EqualFold(v, val) {
+			return nil
+		}
+	}
+	text := strings.TrimRight(string(data), "\n")
+	if text != "" {
+		text += "\n"
+	}
+	return writeFileAtomic(configPath(), []byte(text+key+" = "+val+"\n"), 0o600)
+}
+
+func removeConfigLine(key, val string) error {
+	data, err := os.ReadFile(configPath())
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var out []string
+	for _, line := range strings.Split(strings.TrimRight(string(data), "\n"), "\n") {
+		if k, v, ok := configLine(line); ok && k == key && strings.EqualFold(v, val) {
+			continue
+		}
+		out = append(out, line)
 	}
 	return writeFileAtomic(configPath(), []byte(strings.Join(out, "\n")+"\n"), 0o600)
 }

@@ -222,19 +222,44 @@ app-specific password), the keys and the commands.
 5. susu: the calendar skill and the reminders.
 6. README, release.
 
-## Next: Google
+## Accounts: iCloud and Google, several at once
 
-After iCloud works, Google calendars join as a second kind of account,
-shown side by side with the iCloud ones, as in Apple Calendar.
+caltui holds several accounts side by side, as Apple Calendar does: iCloud
+and Google, and more than one of each. Each calendar belongs to one
+account; the window groups them under the account, and every command and
+`:` command works across all of them.
 
-- Google also speaks CalDAV (`https://apidata.googleusercontent.com/caldav/v2/`),
-  so the client, recurrence, time zones and writing are shared. Accounts
-  are a list; each has its own calendars, colours and sync state.
-- Login is a browser sign-in and nothing else: `caltui login google` opens
-  the browser, the person signs in with Google, and the browser comes back
-  to caltui (OAuth with PKCE and a loopback redirect). Nobody makes their own
-  client ID. caltui ships its own Google OAuth client; the refresh token
-  goes into the keychain like the iCloud password.
-- That shared client has to pass Google's verification for the calendar
-  scope before the public can use it without the "unverified app" warning
-  and the 7-day login expiry of a testing app.
+- Config: `account = ID` (the first iCloud account, as before), more with
+  `icloud = APPLE_ID` and `google = ADDRESS` lines. `caltui login` asks
+  which kind; `caltui login google` and `caltui login icloud` say it.
+  `caltui logout ACCOUNT` removes one; `caltui accounts` lists them.
+- The cache records each calendar's account; one written before accounts
+  existed becomes the iCloud account's. Each account syncs on its own: one
+  that is offline or refuses its login leaves the others syncing, and each
+  change in the outbox goes out through its own account.
+- A calendar name that two accounts share is named `ACCOUNT/NAME`
+  (`Google/Work`); a plain name is enough when it is unique.
+- Calendars that cannot be written (Google's holidays, someone else's
+  calendar shared to read) are shown, but caltui offers no edit for them.
+
+### Google
+
+- Events over CalDAV: `https://apidata.googleusercontent.com/caldav/v2/
+  CALENDAR_ID/events/`, with ctag and sync-collection as with iCloud, so
+  parsing, repeats, time zones, writing and the cache are shared. Google's
+  CalDAV cannot list a user's calendars, so the list (name, colour, access
+  role) comes from the Calendar API's `calendarList`, with the same login.
+- Login: OAuth 2 for an installed app, in the browser: `caltui login
+  google` opens Google's sign-in, the person picks the account, and Google
+  sends the browser back to caltui on `http://127.0.0.1:PORT/` (PKCE, a
+  random state). Scopes: Calendar, plus openid and email to know the
+  account. The refresh token goes into the keychain like the iCloud
+  password (or a file only the user can read); access tokens are renewed
+  by themselves.
+- caltui's own OAuth client ("Desktop app") lives in a Google Cloud project
+  with the Calendar and CalDAV APIs switched on; its ID and secret are set
+  at build time (an installed app's secret is not a secret, Google says,
+  but it stays out of the repository). Nobody else ever makes a client.
+  Until Google verifies the app, sign-in shows an "unverified app" warning;
+  verification (a privacy policy page, a short video) is part of the
+  public release.

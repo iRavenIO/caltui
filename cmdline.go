@@ -48,6 +48,8 @@ var windowCommands = [][2]string{
 	{"open", "the selected event's details (also enter)"},
 	{"hide NAME / unhide NAME", "hide or show a calendar"},
 	{"set KEY VALUE", "a setting, as caltui config (week_start, day_start, ...)"},
+	{"login [icloud|google]", "add an account (sign in)"},
+	{"accounts", "the accounts and their calendars"},
 	{"help [COMMAND]", "every key and command, or one command's options (also ?)"},
 	{"q / quit", "leave caltui"},
 }
@@ -222,7 +224,7 @@ func (m *model) refreshMenu() {
 func allCommandNames() []string {
 	names := append([]string{}, cliCommands...)
 	names = append(names, "goto", "today", "day", "week", "month", "year", "new", "open", "hide", "unhide",
-		"set", "help", "quit", "q")
+		"set", "login", "accounts", "help", "quit", "q")
 	sort.Strings(names)
 	return names
 }
@@ -431,6 +433,7 @@ func commandSummary(name string) string {
 		"day": "day view", "week": "week view", "month": "month view", "year": "year view",
 		"new": "the form for a new event", "open": "an event's details", "hide": "hide a calendar",
 		"unhide": "show a calendar", "set": "a setting", "help": "keys and commands", "quit": "leave caltui",
+		"login": "add an account: icloud or google", "accounts": "the accounts",
 		"q": "leave caltui",
 	}[name]
 }
@@ -610,6 +613,16 @@ func (m *model) execute(line string) tea.Cmd {
 		return nil
 	case "r", "refresh":
 		return m.startSync("Synced")
+	case "login":
+		if len(rest) > 0 {
+			m.loginKind = strings.ToLower(rest[0])
+		}
+		return m.runLogin()
+	case "accounts":
+		var b strings.Builder
+		accountsCmd(&b, m.cfg)
+		m.showOutput(":accounts", strings.TrimRight(b.String(), "\n"))
+		return nil
 	case "edit", "e", "delete", "del", "rm":
 		if name == "e" {
 			name = "edit"
@@ -662,7 +675,7 @@ func (m *model) execute(line string) tea.Cmd {
 	return func() tea.Msg {
 		var out strings.Builder
 		a := &app{out: &out, err: &out, in: bufio.NewReader(strings.NewReader("")), now: now,
-			connect: client}
+			connect: accountClient}
 		_, err := a.run(name, rest)
 		return cmdDoneMsg{line: line, out: strings.TrimRight(out.String(), "\n"), err: err}
 	}

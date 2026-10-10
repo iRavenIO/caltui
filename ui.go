@@ -85,6 +85,8 @@ type model struct {
 	dayList *dayListState
 	helpTop int // the first line of the help shown
 
+	loginKind string // the account the next sign-in adds ("": ask)
+
 	hits      *[]hit
 	lastClick click
 }
@@ -113,9 +115,7 @@ func newModel(cfg Config, now func() time.Time, mode colorMode, dark bool) *mode
 	return m
 }
 
-func loggedIn(cfg Config) bool {
-	return cfg.Account != "" || cfg.PasswordCommand != "" || os.Getenv("CALTUI_PASSWORD") != ""
-}
+func loggedIn(cfg Config) bool { return signedIn(cfg) }
 
 func (m *model) Init() tea.Cmd {
 	cmds := []tea.Cmd{tick()}
@@ -172,13 +172,9 @@ func syncOnce(cfg Config, change func(*Store) error) (SyncReport, error) {
 			return SyncReport{}, err
 		}
 	}
-	c, err := client(cfg)
-	if err != nil {
-		return SyncReport{}, err
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	rep, err := s.Sync(ctx, c)
+	rep, err := s.Sync(ctx, cfg.Accounts, func(a Account) (*Client, error) { return accountClient(cfg, a) })
 	if err != nil {
 		return rep, err
 	}
@@ -355,6 +351,11 @@ func (m *model) afterSync(msg syncDoneMsg) {
 		m.loggedIn = false
 	case msg.err != nil:
 		m.setStatus(msg.err.Error(), true)
+	case len(msg.rep.Failed) > 0:
+		for id, err := range msg.rep.Failed {
+			m.setStatus(m.cfg.accountLabel(id)+": "+err.Error(), true)
+			break
+		}
 	case len(msg.rep.Conflicts) > 0:
 		m.setStatus(fmt.Sprintf("%q was changed elsewhere, so your change was not saved", msg.rep.Conflicts[0]), true)
 	case msg.rep.Offline:
@@ -377,6 +378,12 @@ func (m *model) key(k tea.KeyMsg) tea.Cmd {
 	if !m.loggedIn {
 		switch s {
 		case "enter", "l":
+			return m.runLogin()
+		case "i":
+			m.loginKind = kindICloud
+			return m.runLogin()
+		case "g":
+			m.loginKind = kindGoogle
 			return m.runLogin()
 		case "q", "esc":
 			return tea.Quit
@@ -596,7 +603,12 @@ func (m *model) runLogin() tea.Cmd {
 		m.setStatus(err.Error(), true)
 		return nil
 	}
-	return tea.ExecProcess(exec.Command(self, "login"), func(err error) tea.Msg {
+	args := []string{"login"}
+	if m.loginKind != "" {
+		args = append(args, m.loginKind)
+	}
+	m.loginKind = ""
+	return tea.ExecProcess(exec.Command(self, args...), func(err error) tea.Msg {
 		if err == nil {
 			fmt.Print("\nPress enter to go back to the calendar.")
 			fmt.Scanln()
@@ -615,9 +627,21 @@ func (m *model) editSelected() tea.Cmd {
 		m.setStatus("Select an event first", false)
 		return nil
 	}
+	if m.readOnly(e) {
+		return nil
+	}
 	m.form = editForm(m, e)
 	m.popup = popForm
 	return nil
+}
+
+// readOnly says so when e is in a calendar caltui cannot write to.
+func (m *model) readOnly(e Event) bool {
+	if c := m.calendar(e.Calendar); c != nil && c.ReadOnly {
+		m.setStatus(c.Name+" is shared to read only: its events cannot be changed here", true)
+		return true
+	}
+	return false
 }
 
 func (m *model) newEvent() {
@@ -638,6 +662,9 @@ func (m *model) deleteSelected() tea.Cmd {
 	e, ok := m.selected()
 	if !ok {
 		m.setStatus("Select an event first", false)
+		return nil
+	}
+	if m.readOnly(e) {
 		return nil
 	}
 	if e.Repeats {
