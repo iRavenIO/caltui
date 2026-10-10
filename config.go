@@ -1,6 +1,7 @@
 package main
 
 import (
+	"gitlab.com/koushamad/tuikit/notify"
 	"bufio"
 	"errors"
 	"fmt"
@@ -28,6 +29,7 @@ type Config struct {
 	DayStart        int          // the hour the day and week views scroll to
 	Colors          bool
 	Birthdays       bool // the Birthdays calendar from contui's contacts
+	Notify          string // caltui watch tells new events and reminders: off, susu, or a command
 
 	oldAccounts        []Account // account lines caltui kept before the shared list
 	oldPasswordCommand string
@@ -40,6 +42,7 @@ var configKeys = map[string]string{
 	"day_start":        "the hour the day and week scroll to (0-23)",
 	"colors":           "on or off",
 	"birthdays":        "on or off: the Birthdays calendar from contui's contacts",
+	"notify":           "what caltui watch tells new events and reminders to: off, susu, or a command",
 }
 
 func configDir() string {
@@ -141,6 +144,11 @@ func (c *Config) set(key, val string) error {
 			return fmt.Errorf("day_start is an hour 0-23, not %q", val)
 		}
 		c.DayStart = h
+	case "notify":
+		if err := notify.Valid(val); err != nil {
+			return err
+		}
+		c.Notify = val
 	case "birthdays":
 		c.Birthdays = val != "off" && val != "false" && val != "no"
 	case "colors":

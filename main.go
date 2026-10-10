@@ -41,6 +41,8 @@ const usage = `caltui: Apple Calendar in the terminal, for iCloud and Google
   caltui calendars [--json]
   caltui sync
   caltui next [--json]            the next event, for a status bar
+  caltui watch                    stay in the background: sync, and tell new events
+                                  and reminders (caltui config notify susu)
   caltui config [KEY [VALUE]]     settings (see caltui config)
   caltui version
 
@@ -163,7 +165,7 @@ func configCmd(args []string) error {
 	switch len(args) {
 	case 0:
 		fmt.Println("Settings in", configPath()+":")
-		for _, k := range []string{"default_calendar", "default_alert", "week_start", "day_start", "colors", "birthdays"} {
+		for _, k := range []string{"default_calendar", "default_alert", "week_start", "day_start", "colors", "birthdays", "notify"} {
 			fmt.Printf("  %-17s %-22s %s\n", k, configValue(cfg, k), configKeys[k])
 		}
 		return nil
@@ -194,6 +196,11 @@ func configValue(c Config, key string) string {
 		return strings.ToLower(c.WeekStart.String())
 	case "day_start":
 		return fmt.Sprint(c.DayStart)
+	case "notify":
+		if c.Notify == "" {
+			return "off"
+		}
+		return c.Notify
 	case "birthdays":
 		if c.Birthdays {
 			return "on"

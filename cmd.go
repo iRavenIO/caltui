@@ -39,7 +39,7 @@ func newApp() *app {
 func (a *app) run(name string, args []string) (ok bool, err error) {
 	cmds := map[string]func([]string) error{
 		"today": a.cmdToday, "agenda": a.cmdAgenda, "show": a.cmdShow, "search": a.cmdSearch,
-		"add": a.cmdAdd, "edit": a.cmdEdit, "delete": a.cmdDelete, "calendars": a.cmdCalendars, "sync": a.cmdSync,
+		"add": a.cmdAdd, "edit": a.cmdEdit, "delete": a.cmdDelete, "calendars": a.cmdCalendars, "sync": a.cmdSync, "watch": a.cmdWatch,
 		"next": a.cmdNext,
 	}
 	f, ok := cmds[name]
@@ -1049,6 +1049,12 @@ first; --yes does not). Of a repeating event only its next time, unless
 	"calendars": `caltui calendars [--json]
 
 The calendars, with their colour, and which are hidden in the window.`,
+	"watch": `caltui watch [--sync 5m] [--once]
+
+Stays in the background: syncs every --sync, and tells what the notify setting
+names (susu, or a command that gets the events as JSON) when a new event
+appears in a calendar and when an event's alert time comes. Each is told once;
+a reminder for an event that has begun is not told late.`,
 	"sync": `caltui sync
 
 Sends changes made offline and reads what changed in iCloud. The other
