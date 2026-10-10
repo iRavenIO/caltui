@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/zalando/go-keyring"
+	"gitlab.com/koushamad/tuikit/fsx"
 	"golang.org/x/oauth2"
 )
 
@@ -85,7 +86,7 @@ func keepGoogleToken(lio loginIO, user, refresh string) (string, error) {
 	if a := strings.ToLower(strings.TrimSpace(ans)); a != "y" && a != "yes" {
 		return "", errors.New("the sign-in was not kept")
 	}
-	if err := writeFileAtomic(googleTokenFile(user), []byte(refresh+"\n"), 0o600); err != nil {
+	if err := fsx.WriteFileAtomic(googleTokenFile(user), []byte(refresh+"\n"), 0o600); err != nil {
 		return "", err
 	}
 	return googleTokenFile(user), nil

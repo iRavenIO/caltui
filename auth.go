@@ -16,6 +16,7 @@ import (
 	"unicode"
 
 	"github.com/zalando/go-keyring"
+	"gitlab.com/koushamad/tuikit/fsx"
 )
 
 // The app-specific password, from wherever this system can keep it. In
@@ -271,7 +272,7 @@ func keepLogin(lio loginIO, cfg Config, account, pw string, cals int) error {
 		if a := strings.ToLower(strings.TrimSpace(ans)); a != "y" && a != "yes" {
 			return errors.New("the password was not kept; set password_command in " + configPath() + " or CALTUI_PASSWORD instead")
 		}
-		if err := writeFileAtomic(passwordFile(), []byte(pw+"\n"), 0o600); err != nil {
+		if err := fsx.WriteFileAtomic(passwordFile(), []byte(pw+"\n"), 0o600); err != nil {
 			return err
 		}
 		where = passwordFile()

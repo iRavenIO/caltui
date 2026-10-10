@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"gitlab.com/koushamad/tuikit/ui"
 )
 
 // uiFixture is a window on a cache synced from a fake iCloud that holds a
@@ -51,7 +52,7 @@ func uiFixture(t *testing.T, w, h int) (*model, *fakeICloud) {
 	if _, err := syncOnce(cfg, nil); err != nil {
 		t.Fatal(err)
 	}
-	m := newModel(cfg, func() time.Time { return at(10, 11, 20) }, colorsOff, true)
+	m := newModel(cfg, func() time.Time { return at(10, 11, 20) }, ui.ColorsOff, true)
 	m.Update(tea.WindowSizeMsg{Width: w, Height: h})
 	return m, f
 }
@@ -288,7 +289,7 @@ func TestHideCalendarAndMouse(t *testing.T) {
 
 func TestNotSignedIn(t *testing.T) {
 	isolateConfig(t)
-	m := newModel(defaultConfig(), time.Now, colorsOff, true)
+	m := newModel(defaultConfig(), time.Now, ui.ColorsOff, true)
 	m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
 	if s := screen(m); !strings.Contains(s, "No calendar account yet") || !strings.Contains(s, "i iCloud    g Google") {
 		t.Fatalf("sign-in screen:\n%s", s)

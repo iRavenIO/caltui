@@ -11,6 +11,7 @@ import (
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"gitlab.com/koushamad/tuikit/ui"
 )
 
 // The window: Calendar's day, week, month and year views over the local
@@ -51,7 +52,7 @@ type parsedObj struct {
 type model struct {
 	cfg  Config
 	now  func() time.Time
-	mode colorMode
+	mode ui.ColorMode
 	dark bool
 	w, h int
 
@@ -106,7 +107,7 @@ type syncDoneMsg struct {
 }
 type loginDoneMsg struct{ err error }
 
-func newModel(cfg Config, now func() time.Time, mode colorMode, dark bool) *model {
+func newModel(cfg Config, now func() time.Time, mode ui.ColorMode, dark bool) *model {
 	m := &model{cfg: cfg, now: now, mode: mode, dark: dark, view: vWeek, slot: -1,
 		parsed: map[string]parsedObj{}, hits: &[]hit{}, follow: true}
 	m.day = startOfDay(now())

@@ -7,8 +7,9 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
-	"syscall"
 	"time"
+
+	"gitlab.com/koushamad/tuikit/fsx"
 )
 
 // The local cache: every calendar with its events as the server has them
@@ -65,7 +66,7 @@ func openStore() (*Store, error) {
 	if err := os.MkdirAll(dataDir(), 0o700); err != nil {
 		return nil, err
 	}
-	unlock, err := lockFile(filepath.Join(dataDir(), "cache.lock"))
+	unlock, err := fsx.Lock(filepath.Join(dataDir(), "cache.lock"))
 	if err != nil {
 		return nil, err
 	}
@@ -110,7 +111,7 @@ func (s *Store) Save() error {
 	if err != nil {
 		return err
 	}
-	return writeFileAtomic(storePath(), data, 0o600)
+	return fsx.WriteFileAtomic(storePath(), data, 0o600)
 }
 
 func (s *Store) Close() {
@@ -253,46 +254,4 @@ func (s *Store) pending(href string) bool {
 		}
 	}
 	return false
-}
-
-// lockFile takes an exclusive lock on path, waiting for whoever holds it.
-func lockFile(path string) (func(), error) {
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
-	if err != nil {
-		return nil, err
-	}
-	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
-		f.Close()
-		return nil, err
-	}
-	return func() { f.Close() }, nil
-}
-
-// writeFileAtomic writes to a temporary file next to path and renames it
-// into place, so a reader never sees half a file.
-func writeFileAtomic(path string, data []byte, perm os.FileMode) error {
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-	tmp, err := os.CreateTemp(dir, ".tmp-"+filepath.Base(path)+"-*")
-	if err != nil {
-		return err
-	}
-	name := tmp.Name()
-	_, werr := tmp.Write(data)
-	cerr := tmp.Close()
-	if werr == nil {
-		werr = cerr
-	}
-	if werr == nil {
-		werr = os.Chmod(name, perm)
-	}
-	if werr == nil {
-		werr = os.Rename(name, path)
-	}
-	if werr != nil {
-		os.Remove(name)
-	}
-	return werr
 }

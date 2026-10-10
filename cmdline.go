@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"gitlab.com/koushamad/tuikit/fsx"
 )
 
 // The command line, as in vim: ":" and a command. It takes every caltui
@@ -91,7 +92,7 @@ func (c *cmdline) remember(line string) {
 		return
 	}
 	c.history = append(c.history, line)
-	_ = writeFileAtomic(historyPath(), []byte(strings.Join(c.history[max(0, len(c.history)-500):], "\n")+"\n"), 0o600)
+	_ = fsx.WriteFileAtomic(historyPath(), []byte(strings.Join(c.history[max(0, len(c.history)-500):], "\n")+"\n"), 0o600)
 }
 
 func (m *model) cmdlineKey(k tea.KeyMsg) tea.Cmd {

@@ -7,6 +7,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/mattn/go-runewidth"
+	"gitlab.com/koushamad/tuikit/ui"
 )
 
 // Drawing the window. Every view is drawn on a canvas; each clickable
@@ -75,17 +76,17 @@ func (m *model) calColor(href string) string {
 
 // eventStyle is an event block: a tint of its calendar's colour, with text
 // in a deeper shade; selected, the full colour.
-func (m *model) eventStyle(href string, selected bool) (block, bar style) {
+func (m *model) eventStyle(href string, selected bool) (block, bar ui.Style) {
 	c := m.calColor(href)
 	if selected {
-		return style{bg: c, fg: readableOn(c), bold: true}, style{bg: c, fg: readableOn(c)}
+		return ui.Style{BG: c, FG: ui.ReadableOn(c), Bold: true}, ui.Style{BG: c, FG: ui.ReadableOn(c)}
 	}
 	if m.dark {
-		bg := mix(c, "#1C1C1E", 0.7)
-		return style{bg: bg, fg: mix(c, "#FFFFFF", 0.55)}, style{bg: bg, fg: c}
+		bg := ui.Mix(c, "#1C1C1E", 0.7)
+		return ui.Style{BG: bg, FG: ui.Mix(c, "#FFFFFF", 0.55)}, ui.Style{BG: bg, FG: c}
 	}
-	bg := mix(c, "#FFFFFF", 0.8)
-	return style{bg: bg, fg: mix(c, "#000000", 0.5)}, style{bg: bg, fg: c}
+	bg := ui.Mix(c, "#FFFFFF", 0.8)
+	return ui.Style{BG: bg, FG: ui.Mix(c, "#000000", 0.5)}, ui.Style{BG: bg, FG: c}
 }
 
 // --- the window ----------------------------------------------------------------
@@ -95,20 +96,20 @@ func (m *model) View() string {
 	if m.w == 0 || m.h == 0 {
 		return ""
 	}
-	cv := newCanvas(m.w, m.h)
+	cv := ui.NewCanvas(m.w, m.h)
 	if m.w < 60 || m.h < 16 {
-		cv.text(0, 0, "caltui needs a window of at least 60x16.", style{}, m.w)
-		return cv.render(m.mode)
+		cv.Text(0, 0, "caltui needs a window of at least 60x16.", ui.Style{}, m.w)
+		return cv.Render(m.mode)
 	}
 	if !m.loggedIn {
 		m.drawSignIn(cv)
-		return cv.render(m.mode)
+		return cv.Render(m.mode)
 	}
 	x0 := 0
 	if m.sidebarShown() {
 		m.drawSidebar(cv, 0, 2, sidebarW, m.h-3)
 		for y := 2; y < m.h-1; y++ {
-			cv.set(sidebarW, y, '│', style{fg: m.lineColor()})
+			cv.Set(sidebarW, y, '│', ui.Style{FG: m.lineColor()})
 		}
 		x0 = sidebarW + 1
 	}
@@ -144,28 +145,28 @@ func (m *model) View() string {
 		m.drawCmdline(cv)
 	}
 	m.follow = false
-	return cv.render(m.mode)
+	return cv.Render(m.mode)
 }
 
 func (m *model) sidebarShown() bool { return m.w >= 100 }
 
-func (m *model) drawSignIn(cv *canvas) {
+func (m *model) drawSignIn(cv *ui.Canvas) {
 	lines := []struct {
 		s  string
-		st style
+		st ui.Style
 	}{
-		{"caltui", style{bold: true}},
-		{"Apple Calendar in the terminal", style{faint: true}},
-		{"", style{}},
-		{"No calendar account yet.", style{}},
-		{"", style{}},
-		{"i  iCloud: caltui opens Apple's page, where you make an", style{}},
-		{"   app-specific password; copy it and caltui takes it.", style{}},
-		{"g  Google: caltui opens Google's sign-in in your browser.", style{}},
-		{"", style{}},
-		{"More accounts can be added later with :login.", style{faint: true}},
-		{"", style{}},
-		{"i iCloud    g Google    q quit", style{faint: true}},
+		{"caltui", ui.Style{Bold: true}},
+		{"Apple Calendar in the terminal", ui.Style{Faint: true}},
+		{"", ui.Style{}},
+		{"No calendar account yet.", ui.Style{}},
+		{"", ui.Style{}},
+		{"i  iCloud: caltui opens Apple's page, where you make an", ui.Style{}},
+		{"   app-specific password; copy it and caltui takes it.", ui.Style{}},
+		{"g  Google: caltui opens Google's sign-in in your browser.", ui.Style{}},
+		{"", ui.Style{}},
+		{"More accounts can be added later with :login.", ui.Style{Faint: true}},
+		{"", ui.Style{}},
+		{"i iCloud    g Google    q quit", ui.Style{Faint: true}},
 	}
 	// The title centred; the rest a block, centred as a whole.
 	y := max(0, (m.h-len(lines))/2)
@@ -179,18 +180,18 @@ func (m *model) drawSignIn(cv *canvas) {
 		if i < 2 {
 			x = max(0, (m.w-runewidth.StringWidth(l.s))/2)
 		}
-		cv.text(x, y+i, l.s, l.st, m.w-x)
+		cv.Text(x, y+i, l.s, l.st, m.w-x)
 	}
 }
 
-func (m *model) drawToolbar(cv *canvas, x0 int) {
-	faint := style{faint: true}
+func (m *model) drawToolbar(cv *ui.Canvas, x0 int) {
+	faint := ui.Style{Faint: true}
 	// ‹ Today ›
-	cv.text(1, 0, "‹", style{bold: true}, 1)
+	cv.Text(1, 0, "‹", ui.Style{Bold: true}, 1)
 	m.addHit(hit{x: 0, y: 0, w: 3, h: 1, kind: hitPrev})
-	cv.text(3, 0, "Today", style{}, 5)
+	cv.Text(3, 0, "Today", ui.Style{}, 5)
 	m.addHit(hit{x: 3, y: 0, w: 5, h: 1, kind: hitToday})
-	cv.text(9, 0, "›", style{bold: true}, 1)
+	cv.Text(9, 0, "›", ui.Style{Bold: true}, 1)
 	m.addHit(hit{x: 8, y: 0, w: 3, h: 1, kind: hitNext})
 
 	// Day Week Month Year, in the middle
@@ -200,26 +201,26 @@ func (m *model) drawToolbar(cv *canvas, x0 int) {
 	}
 	x := max(12, (m.w-total)/2)
 	for i, n := range viewNames {
-		st := style{}
+		st := ui.Style{}
 		if viewKind(i) == m.view {
-			st = style{bg: m.selBg(), bold: true}
+			st = ui.Style{BG: m.selBg(), Bold: true}
 		}
-		cv.text(x, 0, " "+n+" ", st, len(n)+2)
+		cv.Text(x, 0, " "+n+" ", st, len(n)+2)
 		m.addHit(hit{x: x, y: 0, w: len(n) + 2, h: 1, kind: hitView, view: viewKind(i)})
 		x += len(n) + 2
 	}
 
 	// search, on the right
 	label := "⌕ Search"
-	cv.text(m.w-runewidth.StringWidth(label)-1, 0, label, faint, 10)
+	cv.Text(m.w-runewidth.StringWidth(label)-1, 0, label, faint, 10)
 	m.addHit(hit{x: m.w - 10, y: 0, w: 10, h: 1, kind: hitSearch})
 
 	// The title of what is shown, big as Calendar's: "October 2026".
 	title, sub := m.title()
 	tx := x0 + 1
-	n := cv.text(tx, 1, title, style{bold: true}, m.w-tx-1)
+	n := cv.Text(tx, 1, title, ui.Style{Bold: true}, m.w-tx-1)
 	if sub != "" {
-		cv.text(tx+n+2, 1, sub, faint, m.w-tx-n-3)
+		cv.Text(tx+n+2, 1, sub, faint, m.w-tx-n-3)
 	}
 }
 
@@ -245,15 +246,15 @@ func (m *model) title() (string, string) {
 	return d.Format("2006"), ""
 }
 
-func (m *model) drawStatus(cv *canvas) {
+func (m *model) drawStatus(cv *ui.Canvas) {
 	y := m.h - 1
 	left := ""
-	st := style{faint: true}
+	st := ui.Style{Faint: true}
 	switch {
 	case m.status != "":
-		left, st = m.status, style{}
+		left, st = m.status, ui.Style{}
 		if m.bad {
-			st = style{fg: appleRed}
+			st = ui.Style{FG: appleRed}
 		}
 	case m.syncing:
 		left = "Syncing…"
@@ -267,15 +268,15 @@ func (m *model) drawStatus(cv *canvas) {
 	}
 	hints := m.hints()
 	hw := runewidth.StringWidth(hints)
-	cv.text(1, y, left, st, max(0, m.w-hw-4))
+	cv.Text(1, y, left, st, max(0, m.w-hw-4))
 	if m.w-hw-1 > runewidth.StringWidth(left)+3 {
-		cv.text(m.w-hw-1, y, hints, style{faint: true}, hw)
+		cv.Text(m.w-hw-1, y, hints, ui.Style{Faint: true}, hw)
 	}
 }
 
 // --- sidebar -------------------------------------------------------------------
 
-func (m *model) drawSidebar(cv *canvas, x, y, w, h int) {
+func (m *model) drawSidebar(cv *ui.Canvas, x, y, w, h int) {
 	ym := m.drawMiniMonth(cv, x+1, y, m.day, true)
 	cy := ym
 	if m.store == nil {
@@ -290,7 +291,7 @@ func (m *model) drawSidebar(cv *canvas, x, y, w, h int) {
 			if cy >= y+h {
 				break
 			}
-			cv.text(x+1, cy, m.cfg.accountLabel(c.Account), style{faint: true, bold: true}, w-2)
+			cv.Text(x+1, cy, m.cfg.accountLabel(c.Account), ui.Style{Faint: true, Bold: true}, w-2)
 			cy++
 		}
 		if cy >= y+h {
@@ -304,13 +305,13 @@ func (m *model) drawSidebar(cv *canvas, x, y, w, h int) {
 		if color == "" {
 			color = noCalColor
 		}
-		line := style{}
+		line := ui.Style{}
 		if m.focusSide && i == m.sideSel {
-			cv.fill(x, cy, w, 1, style{bg: m.selBg()})
-			line.bg = m.selBg()
+			cv.Fill(x, cy, w, 1, ui.Style{BG: m.selBg()})
+			line.BG = m.selBg()
 		}
-		cv.set(x+1, cy, mark, style{fg: color, bg: line.bg})
-		cv.text(x+3, cy, c.Name, line, w-4)
+		cv.Set(x+1, cy, mark, ui.Style{FG: color, BG: line.BG})
+		cv.Text(x+3, cy, c.Name, line, w-4)
 		m.addHit(hit{x: x, y: cy, w: w, h: 1, kind: hitCal, id: c.Href})
 		cy++
 	}
@@ -318,15 +319,15 @@ func (m *model) drawSidebar(cv *canvas, x, y, w, h int) {
 
 // drawMiniMonth draws a small month (21 wide) at x, y and returns the row
 // below it. Today is in a red circle, the selected day marked.
-func (m *model) drawMiniMonth(cv *canvas, x, y int, month time.Time, withTitle bool) int {
+func (m *model) drawMiniMonth(cv *ui.Canvas, x, y int, month time.Time, withTitle bool) int {
 	first := time.Date(month.Year(), month.Month(), 1, 0, 0, 0, 0, m.loc())
 	if withTitle {
-		cv.text(x, y, first.Format("January 2006"), style{bold: true}, 21)
+		cv.Text(x, y, first.Format("January 2006"), ui.Style{Bold: true}, 21)
 		y++
 	}
 	for i := 0; i < 7; i++ {
 		wd := time.Weekday((int(m.cfg.WeekStart) + i) % 7)
-		cv.text(x+i*3+1, y, wd.String()[:1], style{faint: true}, 1)
+		cv.Text(x+i*3+1, y, wd.String()[:1], ui.Style{Faint: true}, 1)
 	}
 	y++
 	start := m.weekStart(first)
@@ -338,18 +339,18 @@ func (m *model) drawMiniMonth(cv *canvas, x, y int, month time.Time, withTitle b
 			if d.Month() != first.Month() {
 				continue
 			}
-			st := style{}
+			st := ui.Style{}
 			switch {
 			case d.Equal(today):
-				st = style{bg: appleRed, fg: "#FFFFFF", bold: true}
+				st = ui.Style{BG: appleRed, FG: "#FFFFFF", Bold: true}
 			case d.Equal(m.day):
-				st = style{bg: m.selBg(), bold: true}
+				st = ui.Style{BG: m.selBg(), Bold: true}
 			case busy[d.Day()]:
-				st = style{bold: true}
+				st = ui.Style{Bold: true}
 			default:
-				st = style{faint: d.Weekday() == time.Saturday || d.Weekday() == time.Sunday}
+				st = ui.Style{Faint: d.Weekday() == time.Saturday || d.Weekday() == time.Sunday}
 			}
-			cv.text(x+i*3, y+wk, fmt.Sprintf("%2d", d.Day()), st, 2)
+			cv.Text(x+i*3, y+wk, fmt.Sprintf("%2d", d.Day()), st, 2)
 			m.addHit(hit{x: x + i*3, y: y + wk, w: 3, h: 1, kind: hitDay, day: d})
 		}
 		if start.AddDate(0, 0, (wk+1)*7).After(first.AddDate(0, 1, -1)) {
@@ -379,7 +380,7 @@ func (m *model) busyDays(from, to time.Time) map[int]bool {
 
 // drawDay is the day grid, with the selected event's details beside it
 // when there is room, as in Calendar.
-func (m *model) drawDay(cv *canvas, x, y, w, h int) {
+func (m *model) drawDay(cv *ui.Canvas, x, y, w, h int) {
 	if w < 90 {
 		m.drawGrid(cv, x, y, w, h, m.day, 1)
 		return
@@ -387,16 +388,16 @@ func (m *model) drawDay(cv *canvas, x, y, w, h int) {
 	gw := w * 3 / 5
 	m.drawGrid(cv, x, y, gw, h, m.day, 1)
 	for j := y; j < y+h; j++ {
-		cv.set(x+gw, j, '│', style{fg: m.lineColor()})
+		cv.Set(x+gw, j, '│', ui.Style{FG: m.lineColor()})
 	}
 	if e, ok := m.selected(); ok {
-		m.drawDetails(cv, x+gw+2, y+1, w-gw-3, h-2, e, style{})
+		m.drawDetails(cv, x+gw+2, y+1, w-gw-3, h-2, e, ui.Style{})
 	} else {
-		cv.text(x+gw+2, y+1, "No event selected", style{faint: true}, w-gw-3)
+		cv.Text(x+gw+2, y+1, "No event selected", ui.Style{Faint: true}, w-gw-3)
 	}
 }
 
-func (m *model) drawGrid(cv *canvas, x, y, w, h int, start time.Time, days int) {
+func (m *model) drawGrid(cv *ui.Canvas, x, y, w, h int, start time.Time, days int) {
 	const gutter = 7
 	colW := max(4, (w-gutter)/days)
 	colX := func(i int) int { return x + gutter + i*colW }
@@ -408,7 +409,7 @@ func (m *model) drawGrid(cv *canvas, x, y, w, h int, start time.Time, days int) 
 	}
 	today := startOfDay(m.now())
 	evs := m.events(start, start.AddDate(0, 0, days))
-	line := style{fg: m.lineColor()}
+	line := ui.Style{FG: m.lineColor()}
 
 	// Day headers: "Mon 12", today's date in red.
 	for i := 0; i < days; i++ {
@@ -418,16 +419,16 @@ func (m *model) drawGrid(cv *canvas, x, y, w, h int, start time.Time, days int) 
 		if colWidth(i) < 8 {
 			name = d.Format("Mon")[:1] + " "
 		}
-		st := style{}
+		st := ui.Style{}
 		if d.Weekday() == time.Saturday || d.Weekday() == time.Sunday {
-			st.faint = true
+			st.Faint = true
 		}
-		n := cv.text(cx, y, name, st, colWidth(i)-1)
-		num := style{bold: d.Equal(m.day)}
+		n := cv.Text(cx, y, name, st, colWidth(i)-1)
+		num := ui.Style{Bold: d.Equal(m.day)}
 		if d.Equal(today) {
-			num = style{bg: appleRed, fg: "#FFFFFF", bold: true}
+			num = ui.Style{BG: appleRed, FG: "#FFFFFF", Bold: true}
 		}
-		cv.text(cx+n, y, fmt.Sprintf("%d", d.Day()), num, colWidth(i)-1-n)
+		cv.Text(cx+n, y, fmt.Sprintf("%d", d.Day()), num, colWidth(i)-1-n)
 		m.addHit(hit{x: colX(i), y: y, w: colWidth(i), h: 1, kind: hitDay, day: d})
 	}
 
@@ -435,7 +436,7 @@ func (m *model) drawGrid(cv *canvas, x, y, w, h int, start time.Time, days int) 
 	items, rows := stripLayout(evs, start, days)
 	stripH := max(1, min(rows, 3))
 	sy := y + 1
-	cv.text(x, sy, "all-day", style{faint: true}, gutter)
+	cv.Text(x, sy, "all-day", ui.Style{Faint: true}, gutter)
 	more := make([]int, days)
 	for _, it := range items {
 		if rows > 3 && it.Row >= 2 {
@@ -447,21 +448,21 @@ func (m *model) drawGrid(cv *canvas, x, y, w, h int, start time.Time, days int) 
 		bx := colX(it.From) + 1
 		bw := colX(it.To) + colWidth(it.To) - bx - 1
 		block, bar := m.eventStyle(it.Calendar, it.ID == m.sel)
-		cv.fill(bx, sy+it.Row, bw, 1, block)
-		cv.set(bx, sy+it.Row, '▎', bar)
-		cv.text(bx+1, sy+it.Row, it.Title, block, bw-1)
+		cv.Fill(bx, sy+it.Row, bw, 1, block)
+		cv.Set(bx, sy+it.Row, '▎', bar)
+		cv.Text(bx+1, sy+it.Row, it.Title, block, bw-1)
 		m.addHit(hit{x: bx, y: sy + it.Row, w: bw, h: 1, kind: hitEvent, id: it.ID, day: start.AddDate(0, 0, it.From)})
 	}
 	for d, n := range more {
 		if n > 0 {
-			cv.text(colX(d)+1, sy+2, fmt.Sprintf("+%d more", n), style{faint: true}, colWidth(d)-1)
+			cv.Text(colX(d)+1, sy+2, fmt.Sprintf("+%d more", n), ui.Style{Faint: true}, colWidth(d)-1)
 		}
 	}
 
 	// The hour grid, two rows an hour.
 	gy := sy + stripH + 1
 	for i := x; i < x+w; i++ {
-		cv.set(i, gy-1, '─', line)
+		cv.Set(i, gy-1, '─', line)
 	}
 	gh := y + h - gy
 	if gh < 2 {
@@ -475,16 +476,16 @@ func (m *model) drawGrid(cv *canvas, x, y, w, h int, start time.Time, days int) 
 			break
 		}
 		if slot%2 == 0 {
-			cv.text(x, gy+r, fmt.Sprintf("%02d:00", slot/2), style{faint: true}, gutter-1)
+			cv.Text(x, gy+r, fmt.Sprintf("%02d:00", slot/2), ui.Style{Faint: true}, gutter-1)
 			for i := x + gutter; i < x+w; i++ {
-				cv.set(i, gy+r, '┈', line)
+				cv.Set(i, gy+r, '┈', line)
 			}
 		}
 		for i := 0; i < days; i++ {
-			cv.set(colX(i), gy+r, '│', line)
+			cv.Set(colX(i), gy+r, '│', line)
 			d := start.AddDate(0, 0, i)
 			if d.Equal(m.day) && slot == m.slot {
-				cv.fill(colX(i)+1, gy+r, colWidth(i)-1, 1, style{bg: m.selBg()})
+				cv.Fill(colX(i)+1, gy+r, colWidth(i)-1, 1, ui.Style{BG: m.selBg()})
 			}
 			m.addHit(hit{x: colX(i) + 1, y: gy + r, w: colWidth(i) - 1, h: 1, kind: hitSlot, day: d, slot: slot})
 		}
@@ -510,29 +511,29 @@ func (m *model) drawGrid(cv *canvas, x, y, w, h int, start time.Time, days int) 
 			}
 			by, bh := gy+top-m.scroll, bottom-top
 			block, bar := m.eventStyle(p.Calendar, p.ID == m.sel)
-			cv.fill(bx, by, bw, bh, block)
+			cv.Fill(bx, by, bw, bh, block)
 			for j := 0; j < bh; j++ {
-				cv.set(bx, by+j, '▎', bar)
+				cv.Set(bx, by+j, '▎', bar)
 			}
 			title := block
-			title.bold = true
+			title.Bold = true
 			if bh == 1 {
 				// The title first; its time after it when there is room.
-				n := cv.text(bx+1, by, p.Title, title, bw-1)
+				n := cv.Text(bx+1, by, p.Title, title, bw-1)
 				if rest := bw - 1 - n; rest >= 7 {
-					cv.text(bx+1+n+1, by, p.Start.Format("15:04"), block, rest-1)
+					cv.Text(bx+1+n+1, by, p.Start.Format("15:04"), block, rest-1)
 				}
 			} else {
-				cv.text(bx+1, by, p.Title, title, bw-1)
+				cv.Text(bx+1, by, p.Title, title, bw-1)
 				sub := p.Start.Format("15:04")
 				if p.Location != "" {
 					sub += " · " + p.Location
 				}
-				cv.text(bx+1, by+1, sub, block, bw-1)
+				cv.Text(bx+1, by+1, sub, block, bw-1)
 				if bh > 2 && p.Location != "" && bw > 12 {
-					cv.text(bx+1, by+1, p.Start.Format("15:04"), block, bw-1)
-					cv.fill(bx+6, by+1, bw-6, 1, block)
-					cv.text(bx+1, by+2, p.Location, block, bw-1)
+					cv.Text(bx+1, by+1, p.Start.Format("15:04"), block, bw-1)
+					cv.Fill(bx+6, by+1, bw-6, 1, block)
+					cv.Text(bx+1, by+2, p.Location, block, bw-1)
 				}
 			}
 			m.addHit(hit{x: bx, y: by, w: bw, h: bh, kind: hitEvent, id: p.ID, day: d})
@@ -545,15 +546,15 @@ func (m *model) drawGrid(cv *canvas, x, y, w, h int, start time.Time, days int) 
 		row := (now.Hour()*60+now.Minute())/slotMinutes - m.scroll
 		if row >= 0 && row < gh {
 			for k := colX(i) + 1; k < colX(i)+colWidth(i); k++ {
-				c := cv.at(k, gy+row)
+				c := cv.At(k, gy+row)
 				r := '─'
 				if k == colX(i)+1 {
 					r = '●'
 				}
-				cv.set(k, gy+row, r, style{fg: appleRed, bg: c.st.bg})
+				cv.Set(k, gy+row, r, ui.Style{FG: appleRed, BG: c.St.BG})
 			}
-			cv.fill(x, gy+row, gutter-1, 1, style{})
-			cv.text(x, gy+row, now.Format("15:04"), style{fg: appleRed, bold: true}, gutter-1)
+			cv.Fill(x, gy+row, gutter-1, 1, ui.Style{})
+			cv.Text(x, gy+row, now.Format("15:04"), ui.Style{FG: appleRed, Bold: true}, gutter-1)
 		}
 	}
 }
@@ -593,7 +594,7 @@ func (m *model) keepInView(evs []Event, start time.Time, days, gh int) {
 
 // --- month -----------------------------------------------------------------------
 
-func (m *model) drawMonth(cv *canvas, x, y, w, h int) {
+func (m *model) drawMonth(cv *ui.Canvas, x, y, w, h int) {
 	first := time.Date(m.day.Year(), m.day.Month(), 1, 0, 0, 0, 0, m.loc())
 	start := m.weekStart(first)
 	weeks := 6
@@ -608,10 +609,10 @@ func (m *model) drawMonth(cv *canvas, x, y, w, h int) {
 		}
 		return colW
 	}
-	line := style{fg: m.lineColor()}
+	line := ui.Style{FG: m.lineColor()}
 	for i := 0; i < 7; i++ {
 		wd := time.Weekday((int(m.cfg.WeekStart) + i) % 7)
-		cv.textRight(colX(i), y, colWidth(i)-1, wd.String()[:3], style{faint: true})
+		cv.TextRight(colX(i), y, colWidth(i)-1, wd.String()[:3], ui.Style{Faint: true})
 	}
 	cellH := max(3, (h-1)/weeks)
 	today := startOfDay(m.now())
@@ -623,32 +624,32 @@ func (m *model) drawMonth(cv *canvas, x, y, w, h int) {
 			ch = y + h - cy
 		}
 		for k := x; k < x+w; k++ {
-			cv.set(k, cy, '─', line)
+			cv.Set(k, cy, '─', line)
 		}
 		for i := 0; i < 7; i++ {
 			d := start.AddDate(0, 0, wk*7+i)
 			cx, cw := colX(i), colWidth(i)
 			if i > 0 {
 				for j := cy; j < cy+ch; j++ {
-					cv.set(cx, j, '│', line)
+					cv.Set(cx, j, '│', line)
 				}
-				cv.set(cx, cy, '┼', line)
+				cv.Set(cx, cy, '┼', line)
 			}
 			if d.Equal(m.day) {
-				cv.fill(cx+1, cy+1, cw-1, ch-1, style{bg: m.selBg()})
+				cv.Fill(cx+1, cy+1, cw-1, ch-1, ui.Style{BG: m.selBg()})
 			}
 			label := fmt.Sprintf(" %d ", d.Day())
 			if d.Day() == 1 {
 				label = " " + d.Format("Jan 2") + " "
 			}
-			ns := style{}
+			ns := ui.Style{}
 			switch {
 			case d.Equal(today):
-				ns = style{bg: appleRed, fg: "#FFFFFF", bold: true}
+				ns = ui.Style{BG: appleRed, FG: "#FFFFFF", Bold: true}
 			case d.Month() != first.Month():
-				ns = style{faint: true}
+				ns = ui.Style{Faint: true}
 			}
-			cv.textRight(cx, cy, cw, label, ns)
+			cv.TextRight(cx, cy, cw, label, ns)
 			m.addHit(hit{x: cx, y: cy, w: cw, h: ch, kind: hitDay, day: d})
 
 			// The day's events: all-day first as bars, then "● 09:00 Title".
@@ -662,7 +663,7 @@ func (m *model) drawMonth(cv *canvas, x, y, w, h int) {
 			for k, e := range dayEvs {
 				ey := cy + 1 + k
 				if k == room-1 && len(dayEvs) > room {
-					cv.text(cx+2, ey, fmt.Sprintf("%d more…", len(dayEvs)-k), style{faint: true}, cw-2)
+					cv.Text(cx+2, ey, fmt.Sprintf("%d more…", len(dayEvs)-k), ui.Style{Faint: true}, cw-2)
 					break
 				}
 				if k >= room {
@@ -671,24 +672,24 @@ func (m *model) drawMonth(cv *canvas, x, y, w, h int) {
 				sel := e.ID == m.sel
 				if inStrip(e) {
 					block, _ := m.eventStyle(e.Calendar, sel)
-					cv.fill(cx+1, ey, cw-1, 1, block)
+					cv.Fill(cx+1, ey, cw-1, 1, block)
 					if !e.Start.Before(d) || d.Equal(start.AddDate(0, 0, wk*7)) {
-						cv.text(cx+2, ey, e.Title, block, cw-3)
+						cv.Text(cx+2, ey, e.Title, block, cw-3)
 					}
 				} else {
-					st := style{}
+					st := ui.Style{}
 					if sel {
 						st, _ = m.eventStyle(e.Calendar, true)
-						cv.fill(cx+1, ey, cw-1, 1, st)
+						cv.Fill(cx+1, ey, cw-1, 1, st)
 					} else if d.Equal(m.day) {
-						st.bg = m.selBg()
+						st.BG = m.selBg()
 					}
-					cv.set(cx+2, ey, '●', style{fg: m.calColor(e.Calendar), bg: st.bg})
+					cv.Set(cx+2, ey, '●', ui.Style{FG: m.calColor(e.Calendar), BG: st.BG})
 					n := 0
 					if cw-5-6 >= min(runewidth.StringWidth(e.Title), 12) { // the title first; the time when there is room
-						n = cv.text(cx+4, ey, e.Start.Format("15:04")+" ", style{faint: !sel, fg: st.fg, bg: st.bg}, cw-5)
+						n = cv.Text(cx+4, ey, e.Start.Format("15:04")+" ", ui.Style{Faint: !sel, FG: st.FG, BG: st.BG}, cw-5)
 					}
-					cv.text(cx+4+n, ey, e.Title, st, cw-5-n)
+					cv.Text(cx+4+n, ey, e.Title, st, cw-5-n)
 				}
 				m.addHit(hit{x: cx + 1, y: ey, w: cw - 1, h: 1, kind: hitEvent, id: e.ID, day: d})
 			}
@@ -698,7 +699,7 @@ func (m *model) drawMonth(cv *canvas, x, y, w, h int) {
 
 // --- year ------------------------------------------------------------------------
 
-func (m *model) drawYear(cv *canvas, x, y, w, h int) {
+func (m *model) drawYear(cv *ui.Canvas, x, y, w, h int) {
 	cols := max(1, min(4, w/24))
 	rows := (12 + cols - 1) / cols
 	cellH := max(8, h/rows)
@@ -709,11 +710,11 @@ func (m *model) drawYear(cv *canvas, x, y, w, h int) {
 			continue
 		}
 		month := time.Date(m.day.Year(), time.Month(i+1), 1, 0, 0, 0, 0, m.loc())
-		st := style{bold: true}
+		st := ui.Style{Bold: true}
 		if month.Month() == m.now().Month() && month.Year() == m.now().Year() {
-			st.fg = appleRed
+			st.FG = appleRed
 		}
-		cv.text(mx, my, month.Format("January"), st, 21)
+		cv.Text(mx, my, month.Format("January"), st, 21)
 		m.drawMiniMonth(cv, mx, my+1, month, false)
 	}
 }
@@ -721,41 +722,41 @@ func (m *model) drawYear(cv *canvas, x, y, w, h int) {
 // --- popovers --------------------------------------------------------------------
 
 // popupBox draws a framed box in the middle and returns its inside.
-func (m *model) popupBox(cv *canvas, w, h int) (x, y, iw, ih int) {
+func (m *model) popupBox(cv *ui.Canvas, w, h int) (x, y, iw, ih int) {
 	w, h = min(w, m.w-2), min(h, m.h-2)
 	x, y = (m.w-w)/2, max(1, (m.h-h)/2)
-	inside := style{bg: m.popBg()}
-	cv.box(x, y, w, h, style{fg: m.lineColor(), bg: m.popBg()}, inside)
+	inside := ui.Style{BG: m.popBg()}
+	cv.Box(x, y, w, h, ui.Style{FG: m.lineColor(), BG: m.popBg()}, inside)
 	m.addHit(hit{x: x, y: y, w: w, h: h, kind: hitPopup})
 	return x + 2, y + 1, w - 4, h - 2
 }
 
-func (m *model) drawDetailPopup(cv *canvas) {
+func (m *model) drawDetailPopup(cv *ui.Canvas) {
 	lines := m.detailLines(m.detail, 52)
 	x, y, iw, _ := m.popupBox(cv, 56, len(lines)+4)
-	m.paintLines(cv, x, y, iw, lines, style{bg: m.popBg()})
-	cv.text(x, y+len(lines)+1, "e edit   x delete   esc close", style{faint: true, bg: m.popBg()}, iw)
+	m.paintLines(cv, x, y, iw, lines, ui.Style{BG: m.popBg()})
+	cv.Text(x, y+len(lines)+1, "e edit   x delete   esc close", ui.Style{Faint: true, BG: m.popBg()}, iw)
 }
 
-func (m *model) drawDetails(cv *canvas, x, y, w, h int, e Event, base style) {
+func (m *model) drawDetails(cv *ui.Canvas, x, y, w, h int, e Event, base ui.Style) {
 	lines := m.detailLines(e, w)
 	m.paintLines(cv, x, y, w, lines[:min(len(lines), h)], base)
 }
 
 type styledLine struct {
 	s     string
-	st    style
+	st    ui.Style
 	color string // a ● in this colour first
 }
 
 func (m *model) detailLines(e Event, w int) []styledLine {
 	var out []styledLine
-	for _, l := range wrap(e.Title, w) {
-		out = append(out, styledLine{s: l, st: style{bold: true}})
+	for _, l := range ui.Wrap(e.Title, w) {
+		out = append(out, styledLine{s: l, st: ui.Style{Bold: true}})
 	}
 	if e.Location != "" {
-		for _, l := range wrap(e.Location, w) {
-			out = append(out, styledLine{s: l, st: style{faint: true}})
+		for _, l := range ui.Wrap(e.Location, w) {
+			out = append(out, styledLine{s: l, st: ui.Style{Faint: true}})
 		}
 	}
 	out = append(out, styledLine{})
@@ -769,50 +770,50 @@ func (m *model) detailLines(e Event, w int) []styledLine {
 		}
 	}
 	if e.Repeats {
-		out = append(out, styledLine{s: "Repeats", st: style{faint: true}})
+		out = append(out, styledLine{s: "Repeats", st: ui.Style{Faint: true}})
 	}
 	out = append(out, styledLine{})
 	if c := m.calendar(e.Calendar); c != nil {
 		out = append(out, styledLine{s: c.Name, color: m.calColor(e.Calendar)})
 	}
 	for _, a := range e.Alerts {
-		out = append(out, styledLine{s: "Alert " + alertText(a), st: style{faint: true}})
+		out = append(out, styledLine{s: "Alert " + alertText(a), st: ui.Style{Faint: true}})
 	}
 	if e.Notes != "" {
 		out = append(out, styledLine{})
-		for _, l := range wrap(e.Notes, w) {
+		for _, l := range ui.Wrap(e.Notes, w) {
 			out = append(out, styledLine{s: l})
 		}
 	}
 	return out
 }
 
-func (m *model) paintLines(cv *canvas, x, y, w int, lines []styledLine, base style) {
+func (m *model) paintLines(cv *ui.Canvas, x, y, w int, lines []styledLine, base ui.Style) {
 	for i, l := range lines {
 		st := l.st
-		st.bg = base.bg
+		st.BG = base.BG
 		if l.color != "" {
-			cv.set(x, y+i, '●', style{fg: l.color, bg: base.bg})
-			cv.text(x+2, y+i, l.s, st, w-2)
+			cv.Set(x, y+i, '●', ui.Style{FG: l.color, BG: base.BG})
+			cv.Text(x+2, y+i, l.s, st, w-2)
 			continue
 		}
-		cv.text(x, y+i, l.s, st, w)
+		cv.Text(x, y+i, l.s, st, w)
 	}
 }
 
-func (m *model) drawConfirm(cv *canvas) {
+func (m *model) drawConfirm(cv *ui.Canvas) {
 	c := m.confirm
-	lines := wrap(c.text, 48)
+	lines := ui.Wrap(c.text, 48)
 	x, y, iw, _ := m.popupBox(cv, 54, len(lines)+len(c.options)+4)
-	bg := style{bg: m.popBg()}
+	bg := ui.Style{BG: m.popBg()}
 	for i, l := range lines {
-		cv.text(x, y+i, l, style{bold: true, bg: m.popBg()}, iw)
+		cv.Text(x, y+i, l, ui.Style{Bold: true, BG: m.popBg()}, iw)
 	}
 	for i, o := range c.options {
 		k, label, _ := strings.Cut(o, " ")
 		yy := y + len(lines) + 1 + i
-		n := cv.text(x, yy, k, style{bold: true, bg: m.popBg()}, iw)
-		cv.text(x+n+2, yy, label, bg, iw-n-2)
+		n := cv.Text(x, yy, k, ui.Style{Bold: true, BG: m.popBg()}, iw)
+		cv.Text(x+n+2, yy, label, bg, iw-n-2)
 	}
 }
 
@@ -888,30 +889,30 @@ func helpLines() [][2]string {
 	}
 }
 
-func (m *model) drawHelp(cv *canvas) {
+func (m *model) drawHelp(cv *ui.Canvas) {
 	lines := helpLines()
 	h := min(len(lines)+4, m.h-2)
 	x, y, iw, ih := m.popupBox(cv, 84, h)
 	bg := m.popBg()
-	cv.text(x, y, "caltui keys and commands", style{bold: true, bg: bg}, iw)
-	cv.textRight(x, y, iw, "↑↓ scroll  esc close", style{faint: true, bg: bg})
+	cv.Text(x, y, "caltui keys and commands", ui.Style{Bold: true, BG: bg}, iw)
+	cv.TextRight(x, y, iw, "↑↓ scroll  esc close", ui.Style{Faint: true, BG: bg})
 	room := ih - 2
 	m.helpTop = max(0, min(m.helpTop, len(lines)-room))
 	for i, l := range lines[m.helpTop:min(len(lines), m.helpTop+room)] {
 		ly := y + 2 + i
 		if l[0] == "#" {
-			cv.text(x, ly, l[1], style{bold: true, fg: appleRed, bg: bg}, iw)
+			cv.Text(x, ly, l[1], ui.Style{Bold: true, FG: appleRed, BG: bg}, iw)
 			continue
 		}
-		cv.text(x, ly, l[0], style{bold: true, bg: bg}, 22)
-		cv.text(x+23, ly, l[1], style{bg: bg}, iw-23)
+		cv.Text(x, ly, l[0], ui.Style{Bold: true, BG: bg}, 22)
+		cv.Text(x+23, ly, l[1], ui.Style{BG: bg}, iw-23)
 	}
 	if m.helpTop+room < len(lines) {
-		cv.textRight(x, y+ih-1, iw, "more ↓", style{faint: true, bg: bg})
+		cv.TextRight(x, y+ih-1, iw, "more ↓", ui.Style{Faint: true, BG: bg})
 	}
 }
 
-func (m *model) drawOutput(cv *canvas) {
+func (m *model) drawOutput(cv *ui.Canvas) {
 	o := m.output
 	w := 20
 	for _, l := range o.lines {
@@ -919,52 +920,52 @@ func (m *model) drawOutput(cv *canvas) {
 	}
 	x, y, iw, ih := m.popupBox(cv, min(w, m.w-2), min(len(o.lines)+4, m.h-2))
 	bg := m.popBg()
-	cv.text(x, y, o.title, style{bold: true, bg: bg}, iw)
+	cv.Text(x, y, o.title, ui.Style{Bold: true, BG: bg}, iw)
 	room := ih - 2
 	o.top = max(0, min(o.top, len(o.lines)-room))
 	for i, l := range o.lines[o.top:min(len(o.lines), o.top+room)] {
-		cv.text(x, y+2+i, l, style{bg: bg}, iw)
+		cv.Text(x, y+2+i, l, ui.Style{BG: bg}, iw)
 	}
 	if o.top+room < len(o.lines) {
-		cv.textRight(x, y+ih-1, iw, "more ↓", style{faint: true, bg: bg})
+		cv.TextRight(x, y+ih-1, iw, "more ↓", ui.Style{Faint: true, BG: bg})
 	}
 }
 
-func (m *model) drawDayList(cv *canvas) {
+func (m *model) drawDayList(cv *ui.Canvas) {
 	st := m.dayList
 	x, y, iw, _ := m.popupBox(cv, 60, min(len(st.events)+5, m.h-2))
 	bg := m.popBg()
-	cv.text(x, y, m.day.Format("Monday 2 January"), style{bold: true, bg: bg}, iw)
+	cv.Text(x, y, m.day.Format("Monday 2 January"), ui.Style{Bold: true, BG: bg}, iw)
 	for i, e := range st.events {
 		ly := y + 2 + i
 		if ly >= y+2+(m.h-8) {
 			break
 		}
-		rs := style{bg: bg}
+		rs := ui.Style{BG: bg}
 		if i == st.sel {
-			rs.bg = m.selBg()
-			cv.fill(x-1, ly, iw+2, 1, rs)
+			rs.BG = m.selBg()
+			cv.Fill(x-1, ly, iw+2, 1, rs)
 		}
-		cv.set(x, ly, '●', style{fg: m.calColor(e.Calendar), bg: rs.bg})
+		cv.Set(x, ly, '●', ui.Style{FG: m.calColor(e.Calendar), BG: rs.BG})
 		when := "all-day"
 		if !e.AllDay {
 			when = e.Start.Format("15:04")
 		}
-		cv.text(x+2, ly, when, style{faint: true, bg: rs.bg}, 8)
-		cv.text(x+10, ly, e.Title, style{bold: i == st.sel, bg: rs.bg}, iw-10)
+		cv.Text(x+2, ly, when, ui.Style{Faint: true, BG: rs.BG}, 8)
+		cv.Text(x+10, ly, e.Title, ui.Style{Bold: i == st.sel, BG: rs.BG}, iw-10)
 		m.addHit(hit{x: x - 1, y: ly, w: iw + 2, h: 1, kind: hitEvent, id: e.ID, day: m.day})
 	}
-	cv.text(x, y+len(st.events)+3-1, "↑↓ choose  enter open  e edit  x delete  n new", style{faint: true, bg: bg}, iw)
+	cv.Text(x, y+len(st.events)+3-1, "↑↓ choose  enter open  e edit  x delete  n new", ui.Style{Faint: true, BG: bg}, iw)
 }
 
 // drawCmdline is vim's command line: ":" and the text on the last row,
 // what the command takes above it, and above that the suggestions for the
 // word being typed.
-func (m *model) drawCmdline(cv *canvas) {
+func (m *model) drawCmdline(cv *ui.Canvas) {
 	c := m.cmd
 	y := m.h - 1
 	bg := m.popBg()
-	cv.fill(0, y, m.w, 1, style{})
+	cv.Fill(0, y, m.w, 1, ui.Style{})
 	hint := c.hint
 	if hint == "" && c.text == "" {
 		hint = m.cmdHint("")
@@ -972,8 +973,8 @@ func (m *model) drawCmdline(cv *canvas) {
 	top := y
 	if hint != "" {
 		top--
-		cv.fill(0, top, m.w, 1, style{bg: bg})
-		cv.text(1, top, hint, style{faint: true, bg: bg}, m.w-2)
+		cv.Fill(0, top, m.w, 1, ui.Style{BG: bg})
+		cv.Text(1, top, hint, ui.Style{Faint: true, BG: bg}, m.w-2)
 	}
 	if n := len(c.menu); n > 0 {
 		rows := min(n, 8, max(1, top-3))
@@ -998,69 +999,69 @@ func (m *model) drawCmdline(cv *canvas) {
 			idx := first + k
 			sg := c.menu[idx]
 			ly := top - rows + k
-			st := style{bg: bg}
+			st := ui.Style{BG: bg}
 			if idx == c.msel {
-				st = style{bg: m.selBg(), bold: true}
+				st = ui.Style{BG: m.selBg(), Bold: true}
 			}
-			cv.fill(mx, ly, mw, 1, st)
+			cv.Fill(mx, ly, mw, 1, st)
 			x := mx + 1
 			if sg.color != "" {
-				cv.set(x, ly, '●', style{fg: sg.color, bg: st.bg})
+				cv.Set(x, ly, '●', ui.Style{FG: sg.color, BG: st.BG})
 				x += 2
 			}
-			n := cv.text(x, ly, sg.label, st, mw-(x-mx)-1)
+			n := cv.Text(x, ly, sg.label, st, mw-(x-mx)-1)
 			if sg.detail != "" {
-				cv.text(x+n+2, ly, sg.detail, style{faint: true, bg: st.bg}, mw-(x-mx)-n-3)
+				cv.Text(x+n+2, ly, sg.detail, ui.Style{Faint: true, BG: st.BG}, mw-(x-mx)-n-3)
 			}
 		}
 		if n > rows {
-			cv.textRight(mx, top-rows-1, mw, fmt.Sprintf(" %d of %d ", min(n, first+rows), n), style{faint: true, bg: bg})
+			cv.TextRight(mx, top-rows-1, mw, fmt.Sprintf(" %d of %d ", min(n, first+rows), n), ui.Style{Faint: true, BG: bg})
 		}
 	}
-	cv.set(0, y, ':', style{bold: true})
+	cv.Set(0, y, ':', ui.Style{Bold: true})
 	r := []rune(c.text)
 	start := max(0, c.cursor-(m.w-3))
-	cv.text(1, y, string(r[start:]), style{}, m.w-2)
+	cv.Text(1, y, string(r[start:]), ui.Style{}, m.w-2)
 	cx := 1 + runewidth.StringWidth(string(r[start:c.cursor]))
 	ch := ' '
 	if c.cursor < len(r) {
 		ch = r[c.cursor]
 	}
-	cv.set(min(cx, m.w-1), y, ch, style{bg: "#C7C7CC", fg: "#000000"})
+	cv.Set(min(cx, m.w-1), y, ch, ui.Style{BG: "#C7C7CC", FG: "#000000"})
 }
 
-func (m *model) drawSearch(cv *canvas) {
+func (m *model) drawSearch(cv *ui.Canvas) {
 	st := m.search
 	w := min(70, m.w-4)
 	n := min(len(st.results), max(1, m.h-10))
 	x, y, iw, _ := m.popupBox(cv, w, n+5)
-	bg := style{bg: m.popBg()}
-	k := cv.text(x, y, "⌕ ", style{faint: true, bg: m.popBg()}, 2)
-	q := cv.text(x+k, y, st.query, style{bold: true, bg: m.popBg()}, iw-k-1)
-	cv.set(x+k+q, y, '▏', bg)
+	bg := ui.Style{BG: m.popBg()}
+	k := cv.Text(x, y, "⌕ ", ui.Style{Faint: true, BG: m.popBg()}, 2)
+	q := cv.Text(x+k, y, st.query, ui.Style{Bold: true, BG: m.popBg()}, iw-k-1)
+	cv.Set(x+k+q, y, '▏', bg)
 	if st.query != "" && len(st.results) == 0 {
-		cv.text(x, y+2, "Nothing found", style{faint: true, bg: m.popBg()}, iw)
+		cv.Text(x, y+2, "Nothing found", ui.Style{Faint: true, BG: m.popBg()}, iw)
 	}
 	for i, e := range st.results[:n] {
 		ry := y + 2 + i
 		rs := bg
 		if i == st.sel {
-			rs = style{bg: m.selBg()}
-			cv.fill(x-1, ry, iw+2, 1, rs)
+			rs = ui.Style{BG: m.selBg()}
+			cv.Fill(x-1, ry, iw+2, 1, rs)
 		}
-		cv.set(x, ry, '●', style{fg: m.calColor(e.Calendar), bg: rs.bg})
+		cv.Set(x, ry, '●', ui.Style{FG: m.calColor(e.Calendar), BG: rs.BG})
 		when := e.Start.Format("Mon 2 Jan 2006")
 		if !e.AllDay {
 			when += e.Start.Format("  15:04")
 		}
-		wn := cv.text(x+2, ry, when, style{faint: true, bg: rs.bg}, 24)
-		cv.text(x+2+wn+2, ry, e.Title, style{bold: i == st.sel, bg: rs.bg}, iw-wn-4)
+		wn := cv.Text(x+2, ry, when, ui.Style{Faint: true, BG: rs.BG}, 24)
+		cv.Text(x+2+wn+2, ry, e.Title, ui.Style{Bold: i == st.sel, BG: rs.BG}, iw-wn-4)
 		m.addHit(hit{x: x - 1, y: ry, w: iw + 2, h: 1, kind: hitEvent, id: e.ID, day: e.Start, slot: i})
 	}
-	cv.text(x, y+n+3-1, "↑↓ choose   enter go   esc close", style{faint: true, bg: m.popBg()}, iw)
+	cv.Text(x, y+n+3-1, "↑↓ choose   enter go   esc close", ui.Style{Faint: true, BG: m.popBg()}, iw)
 }
 
-func (m *model) drawForm(cv *canvas) {
+func (m *model) drawForm(cv *ui.Canvas) {
 	f := m.form
 	title := "New Event"
 	if f.editing != nil {
@@ -1068,29 +1069,29 @@ func (m *model) drawForm(cv *canvas) {
 	}
 	x, y, iw, _ := m.popupBox(cv, 66, len(f.fields)+7)
 	bg := m.popBg()
-	cv.text(x, y, title, style{bold: true, bg: bg}, iw)
+	cv.Text(x, y, title, ui.Style{Bold: true, BG: bg}, iw)
 	const lw = 10
 	now := m.now()
 	for i, fl := range f.fields {
 		fy := y + 2 + i
 		focused := i == f.focus
-		ls := style{faint: !focused, bold: focused, bg: bg}
-		cv.text(x, fy, fl.label, ls, lw)
+		ls := ui.Style{Faint: !focused, Bold: focused, BG: bg}
+		cv.Text(x, fy, fl.label, ls, lw)
 		vx, vw := x+lw+1, iw-lw-1
-		fs := style{bg: bg}
+		fs := ui.Style{BG: bg}
 		if focused {
-			fs.bg = m.selBg()
-			cv.fill(vx, fy, vw, 1, fs)
+			fs.BG = m.selBg()
+			cv.Fill(vx, fy, vw, 1, fs)
 		}
 		switch fl.kind {
 		case fText, fWhen:
 			val := fl.input.Value()
 			if val == "" && !focused {
-				cv.text(vx, fy, fl.input.Placeholder, style{faint: true, bg: fs.bg}, vw)
+				cv.Text(vx, fy, fl.input.Placeholder, ui.Style{Faint: true, BG: fs.BG}, vw)
 			} else {
-				n := cv.text(vx, fy, val, fs, vw-1)
+				n := cv.Text(vx, fy, val, fs, vw-1)
 				if focused {
-					cv.set(vx+n, fy, '▏', fs)
+					cv.Set(vx+n, fy, '▏', fs)
 				}
 			}
 			if fl.kind == fWhen && !focused {
@@ -1104,7 +1105,7 @@ func (m *model) drawForm(cv *canvas) {
 					} else if f.fields[ffAllDay].on {
 						hint = s.Format("Mon 2 Jan")
 					}
-					cv.textRight(vx, fy, vw, hint, style{faint: true, bg: fs.bg})
+					cv.TextRight(vx, fy, vw, hint, ui.Style{Faint: true, BG: fs.BG})
 				}
 			}
 		case fToggle:
@@ -1112,7 +1113,7 @@ func (m *model) drawForm(cv *canvas) {
 			if fl.on {
 				mark = "[x]"
 			}
-			cv.text(vx, fy, mark, fs, vw)
+			cv.Text(vx, fy, mark, fs, vw)
 		case fChoice:
 			if len(fl.choices) == 0 {
 				continue
@@ -1120,51 +1121,21 @@ func (m *model) drawForm(cv *canvas) {
 			val := fl.choices[fl.choice]
 			n := 0
 			if i == ffCal {
-				cv.set(vx, fy, '●', style{fg: m.calColor(f.calHrefs[fl.choice]), bg: fs.bg})
+				cv.Set(vx, fy, '●', ui.Style{FG: m.calColor(f.calHrefs[fl.choice]), BG: fs.BG})
 				n = 2
 			}
-			n += cv.text(vx+n, fy, val, fs, vw-n)
+			n += cv.Text(vx+n, fy, val, fs, vw-n)
 			if focused {
-				cv.text(vx+n+2, fy, "‹ space ›", style{faint: true, bg: fs.bg}, vw-n-2)
+				cv.Text(vx+n+2, fy, "‹ space ›", ui.Style{Faint: true, BG: fs.BG}, vw-n-2)
 			}
 		}
 	}
 	foot := "enter save   tab next   esc cancel"
-	st := style{faint: true, bg: bg}
+	st := ui.Style{Faint: true, BG: bg}
 	if f.err != "" {
-		foot, st = f.err, style{fg: appleRed, bg: bg}
+		foot, st = f.err, ui.Style{FG: appleRed, BG: bg}
 	}
-	cv.text(x, y+len(f.fields)+3, foot, st, iw)
-}
-
-// wrap breaks s into lines of at most w cells.
-func wrap(s string, w int) []string {
-	var out []string
-	for _, para := range strings.Split(strings.TrimSpace(s), "\n") {
-		line := ""
-		for _, word := range strings.Fields(para) {
-			for runewidth.StringWidth(word) > w {
-				cut := runewidth.Truncate(word, w, "")
-				if line != "" {
-					out = append(out, line)
-					line = ""
-				}
-				out = append(out, cut)
-				word = word[len(cut):]
-			}
-			switch {
-			case line == "":
-				line = word
-			case runewidth.StringWidth(line)+1+runewidth.StringWidth(word) <= w:
-				line += " " + word
-			default:
-				out = append(out, line)
-				line = word
-			}
-		}
-		out = append(out, line)
-	}
-	return out
+	cv.Text(x, y+len(f.fields)+3, foot, st, iw)
 }
 
 // --- mouse -----------------------------------------------------------------------

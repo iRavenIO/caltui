@@ -12,6 +12,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"gitlab.com/koushamad/tuikit/ui"
 	"golang.org/x/term"
 )
 
@@ -141,12 +142,12 @@ func runWindow() error {
 	if err != nil {
 		return err
 	}
-	mode := colors256
+	mode := ui.Colors256
 	switch {
 	case !cfg.Colors || os.Getenv("NO_COLOR") != "":
-		mode = colorsOff
+		mode = ui.ColorsOff
 	case strings.Contains(os.Getenv("COLORTERM"), "truecolor") || strings.Contains(os.Getenv("COLORTERM"), "24bit"):
-		mode = colorsTrue
+		mode = ui.ColorsTrue
 	}
 	m := newModel(cfg, time.Now, mode, lipgloss.HasDarkBackground())
 	_, err = tea.NewProgram(m, tea.WithAltScreen(), tea.WithMouseCellMotion()).Run()

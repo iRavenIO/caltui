@@ -9,9 +9,10 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"strconv"
 	"strings"
 	"time"
+
+	"gitlab.com/koushamad/tuikit/ui"
 )
 
 // The commands, for people, scripts and assistants. Each reads the cache
@@ -914,7 +915,7 @@ func (a *app) when(e Event) string {
 
 // dot is a calendar's colour as a coloured ●, when output is a terminal.
 func (a *app) dot(hex string) string {
-	r, g, b, ok := rgb(hex)
+	r, g, b, ok := ui.RGB(hex)
 	if !ok || !a.colors() {
 		return "●"
 	}
@@ -938,18 +939,6 @@ func (a *app) colors() bool {
 	}
 	fi, err := f.Stat()
 	return err == nil && fi.Mode()&os.ModeCharDevice != 0
-}
-
-func rgb(hex string) (r, g, b int, ok bool) {
-	hex = strings.TrimPrefix(hex, "#")
-	if len(hex) < 6 {
-		return 0, 0, 0, false
-	}
-	v, err := strconv.ParseUint(hex[:6], 16, 32)
-	if err != nil {
-		return 0, 0, 0, false
-	}
-	return int(v >> 16), int(v >> 8 & 0xff), int(v & 0xff), true
 }
 
 func startOfDay(t time.Time) time.Time {

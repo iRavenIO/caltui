@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"gitlab.com/koushamad/tuikit/fsx"
 )
 
 // The config file: ~/.config/caltui/config, one "key = value" a line,
@@ -162,7 +164,7 @@ func setConfigValue(key, val string) error {
 	if !done && val != "" {
 		out = append(out, key+" = "+val)
 	}
-	return writeFileAtomic(configPath(), []byte(strings.Join(out, "\n")+"\n"), 0o600)
+	return fsx.WriteFileAtomic(configPath(), []byte(strings.Join(out, "\n")+"\n"), 0o600)
 }
 
 // addConfigLine adds "key = val" unless it is there; removeConfigLine
@@ -181,7 +183,7 @@ func addConfigLine(key, val string) error {
 	if text != "" {
 		text += "\n"
 	}
-	return writeFileAtomic(configPath(), []byte(text+key+" = "+val+"\n"), 0o600)
+	return fsx.WriteFileAtomic(configPath(), []byte(text+key+" = "+val+"\n"), 0o600)
 }
 
 func removeConfigLine(key, val string) error {
@@ -199,5 +201,5 @@ func removeConfigLine(key, val string) error {
 		}
 		out = append(out, line)
 	}
-	return writeFileAtomic(configPath(), []byte(strings.Join(out, "\n")+"\n"), 0o600)
+	return fsx.WriteFileAtomic(configPath(), []byte(strings.Join(out, "\n")+"\n"), 0o600)
 }
