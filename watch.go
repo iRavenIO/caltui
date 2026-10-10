@@ -247,4 +247,3 @@ func spokenClock(t time.Time) string {
 	}
 	return t.Format("3:04 PM")
 }
-

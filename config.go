@@ -1,10 +1,10 @@
 package main
 
 import (
-	"gitlab.com/koushamad/tuikit/notify"
 	"bufio"
 	"errors"
 	"fmt"
+	"gitlab.com/koushamad/tuikit/notify"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -28,7 +28,7 @@ type Config struct {
 	WeekStart       time.Weekday // Monday or Sunday
 	DayStart        int          // the hour the day and week views scroll to
 	Colors          bool
-	Birthdays       bool // the Birthdays calendar from contui's contacts
+	Birthdays       bool   // the Birthdays calendar from contui's contacts
 	Notify          string // caltui watch tells new events and reminders: off, susu, or a command
 
 	oldAccounts        []Account // account lines caltui kept before the shared list
