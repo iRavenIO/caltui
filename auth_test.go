@@ -142,3 +142,17 @@ func TestConfigFile(t *testing.T) {
 		t.Fatalf("a bad file should say where: %v", err)
 	}
 }
+
+func TestCleanPassword(t *testing.T) {
+	for in, want := range map[string]string{
+		"\x1b[200~abcd-efgh-ijkl-mnop\x1b[201~": "abcd-efgh-ijkl-mnop",
+		" abcd-efgh-ijkl-mnop\r\n":              "abcd-efgh-ijkl-mnop",
+	} {
+		if got := cleanPassword(in); got != want || !appPasswordRe.MatchString(got) {
+			t.Errorf("%q: %q", in, got)
+		}
+	}
+	if s := passwordShape("Secret123!"); s != "10 characters, with uppercase and digits and symbols other than -" {
+		t.Errorf("shape: %s", s)
+	}
+}

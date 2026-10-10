@@ -9,8 +9,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/zalando/go-keyring"
 )
@@ -114,14 +116,21 @@ func login(ctx context.Context, lio loginIO, cfg Config) error {
 	if err != nil {
 		return err
 	}
-	pw = strings.TrimSpace(pw)
+	pw = cleanPassword(pw)
 	if pw == "" {
 		return errors.New("no password given")
+	}
+	if !appPasswordRe.MatchString(pw) {
+		fmt.Fprintf(lio.out, "Note: that does not look like an app-specific password (%s).\n", passwordShape(pw))
+		fmt.Fprintln(lio.out, "They look like abcd-efgh-ijkl-mnop: four groups of four lowercase letters.")
 	}
 
 	fmt.Fprintln(lio.out, "Checking with iCloud...")
 	c := NewClient(lio.server, account, pw)
 	home, err := c.Discover(ctx)
+	if errors.Is(err, ErrAuth) {
+		return fmt.Errorf("%w.\nThe Apple ID must be the email you sign in to iCloud with, and the password a\nnew app-specific one (each is shown only once). CALTUI_DEBUG=1 caltui login\nshows iCloud's answer", ErrAuth)
+	}
 	if err != nil {
 		return err
 	}
@@ -173,4 +182,38 @@ func logout(out io.Writer, cfg Config) error {
 		fmt.Fprintln(out, "password_command is still set in "+configPath()+".")
 	}
 	return nil
+}
+
+var appPasswordRe = regexp.MustCompile(`^[a-z]{4}-[a-z]{4}-[a-z]{4}-[a-z]{4}$`)
+
+// cleanPassword drops what a paste can wrap around a password: the
+// terminal's bracketed-paste markers, other control characters, spaces.
+func cleanPassword(pw string) string {
+	pw = strings.NewReplacer("\x1b[200~", "", "\x1b[201~", "").Replace(pw)
+	return strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f || unicode.IsSpace(r) {
+			return -1
+		}
+		return r
+	}, pw)
+}
+
+// passwordShape describes a password without giving it away: its length
+// and what kinds of characters it has.
+func passwordShape(pw string) string {
+	var kinds []string
+	for _, k := range []struct {
+		name string
+		is   func(rune) bool
+	}{{"uppercase", unicode.IsUpper}, {"digits", unicode.IsDigit},
+		{"symbols other than -", func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '-' }}} {
+		if strings.IndexFunc(pw, k.is) >= 0 {
+			kinds = append(kinds, k.name)
+		}
+	}
+	shape := fmt.Sprintf("%d characters", len([]rune(pw)))
+	if len(kinds) > 0 {
+		shape += ", with " + strings.Join(kinds, " and ")
+	}
+	return shape
 }

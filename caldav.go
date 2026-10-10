@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"path"
 	"strconv"
 	"strings"
@@ -31,11 +32,15 @@ type Client struct {
 	http     *http.Client
 	agent    string
 	slots    chan struct{} // at most 4 requests at a time
+	debug    io.Writer     // CALTUI_DEBUG: requests and answers, never the password
 }
 
 func NewClient(base, user, password string) *Client {
 	c := &Client{base: base, user: user, password: password, agent: "caltui/" + version,
 		slots: make(chan struct{}, 4)}
+	if os.Getenv("CALTUI_DEBUG") != "" {
+		c.debug = os.Stderr
+	}
 	c.http = &http.Client{
 		Timeout: 60 * time.Second,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
@@ -120,6 +125,7 @@ func (c *Client) do(ctx context.Context, method, ref string, headers map[string]
 		}
 		resp, err := c.http.Do(req)
 		if err != nil {
+			c.logf("%s %s: %v", method, u, err)
 			return nil, nil, err
 		}
 		data, err := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
@@ -127,6 +133,7 @@ func (c *Client) do(ctx context.Context, method, ref string, headers map[string]
 		if err != nil {
 			return nil, nil, err
 		}
+		c.logResponse(method, u, resp, data)
 		if (resp.StatusCode == 429 || resp.StatusCode == 503) && try < 4 {
 			if s, err := strconv.Atoi(resp.Header.Get("Retry-After")); err == nil && s > 0 && s < 60 {
 				wait = time.Duration(s) * time.Second
@@ -143,6 +150,32 @@ func (c *Client) do(ctx context.Context, method, ref string, headers map[string]
 			return resp, data, ErrAuth
 		}
 		return resp, data, nil
+	}
+}
+
+func (c *Client) logf(format string, args ...any) {
+	if c.debug != nil {
+		fmt.Fprintf(c.debug, "caltui debug: "+format+"\n", args...)
+	}
+}
+
+// logResponse shows an answer: its status, the headers that explain a
+// refusal or a move, and the start of an error body.
+func (c *Client) logResponse(method, u string, resp *http.Response, data []byte) {
+	if c.debug == nil {
+		return
+	}
+	c.logf("%s %s -> %s", method, u, resp.Status)
+	if resp.Request != nil && resp.Request.URL.String() != u {
+		c.logf("  (answered by %s after a redirect)", resp.Request.URL)
+	}
+	for k, v := range resp.Header {
+		if k == "Www-Authenticate" || k == "Location" || strings.HasPrefix(k, "X-Apple") {
+			c.logf("  %s: %s", k, strings.Join(v, ", "))
+		}
+	}
+	if resp.StatusCode >= 300 && len(data) > 0 {
+		c.logf("  body: %.400s", strings.TrimSpace(string(data)))
 	}
 }
 
