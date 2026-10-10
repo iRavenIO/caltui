@@ -14,7 +14,12 @@ import (
 // onlyThis, else over the event itself. For a repeating event the change
 // in time is applied to the whole series. Another calendar moves the event
 // there.
+var errBirthday = errors.New("birthdays come from your contacts: change them in contui")
+
 func queueEdit(s *Store, e Event, d Draft, calHref string, onlyThis bool) error {
+	if e.Calendar == birthdaysHref {
+		return errBirthday
+	}
 	cal := s.Collection(e.Calendar)
 	if cal == nil {
 		return errors.New("the calendar is gone")
@@ -63,6 +68,9 @@ func queueEdit(s *Store, e Event, d Draft, calHref string, onlyThis bool) error 
 // queueDelete removes an event; of a repeating one only this occurrence
 // unless all.
 func queueDelete(s *Store, e Event, all bool) error {
+	if e.Calendar == birthdaysHref {
+		return errBirthday
+	}
 	cal := s.Collection(e.Calendar)
 	if cal == nil {
 		return errors.New("the calendar is gone")

@@ -65,10 +65,13 @@ func upgrade(s *Store) {
 	}
 }
 
+// birthdaysOn is the birthdays setting, for the commands' event lists.
+var birthdaysOn = true
+
 // storeEvents gives the occurrences in [from, to) of the shown calendars (all
 // of them with all), sorted by start.
 func storeEvents(s *Store, from, to time.Time, local *time.Location, all bool) []Event {
-	return collectEvents(s.Collections, from, to, all, func(o Object) []vevent {
+	return collectEvents(withBirthdays(s.Collections, birthdaysOn), from, to, all, func(o Object) []vevent {
 		vs, _ := parseObject(o.Data, local)
 		return vs // one unreadable event must not hide the others
 	})

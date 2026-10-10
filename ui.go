@@ -213,7 +213,7 @@ func (m *model) events(from, to time.Time) []Event {
 	if m.store == nil {
 		return nil
 	}
-	return collectEvents(m.store.Collections, from, to, false, m.parse)
+	return collectEvents(m.allCalendars(), from, to, false, m.parse)
 }
 
 func (m *model) dayEvents(day time.Time) []Event {
@@ -221,10 +221,37 @@ func (m *model) dayEvents(day time.Time) []Event {
 }
 
 func (m *model) calendar(href string) *CalState {
+	if href == birthdaysHref {
+		return birthdayCalendar()
+	}
 	if m.store == nil {
 		return nil
 	}
 	return m.store.Collection(href)
+}
+
+// allCalendars are the calendars events come from: the cache's and
+// Birthdays when it is on.
+func (m *model) allCalendars() []*CalState {
+	if m.store == nil {
+		return nil
+	}
+	return withBirthdays(m.store.Collections, m.cfg.Birthdays)
+}
+
+// listedCalendars are the sidebar's: Birthdays too when it is off (shown
+// as hidden, so space brings it back).
+func (m *model) listedCalendars() []*CalState {
+	if m.store == nil {
+		return nil
+	}
+	cals := m.store.Collections
+	if b := birthdayCalendar(); b != nil {
+		bc := *b
+		bc.Hidden = !m.cfg.Birthdays
+		cals = append(append([]*CalState{}, cals...), &bc)
+	}
+	return cals
 }
 
 func (m *model) findEvent(id string) (Event, bool) {
@@ -432,11 +459,11 @@ func (m *model) key(k tea.KeyMsg) tea.Cmd {
 			m.sideSel = max(0, m.sideSel-1)
 		case "down", "j":
 			if m.store != nil {
-				m.sideSel = min(len(m.store.Collections)-1, m.sideSel+1)
+				m.sideSel = min(len(m.listedCalendars())-1, m.sideSel+1)
 			}
 		case " ", "enter":
-			if m.store != nil && m.sideSel < len(m.store.Collections) {
-				return m.toggleCalendar(m.store.Collections[m.sideSel].Href)
+			if cals := m.listedCalendars(); m.sideSel < len(cals) {
+				return m.toggleCalendar(cals[m.sideSel].Href)
 			}
 		case "q":
 			return tea.Quit
@@ -580,6 +607,17 @@ func (m *model) enter() tea.Cmd {
 }
 
 func (m *model) toggleCalendar(href string) tea.Cmd {
+	if href == birthdaysHref {
+		m.cfg.Birthdays = !m.cfg.Birthdays
+		v := "on"
+		if !m.cfg.Birthdays {
+			v = "off"
+		}
+		if err := setConfigValue("birthdays", v); err != nil {
+			m.setStatus(err.Error(), true)
+		}
+		return nil
+	}
 	c := m.calendar(href)
 	if c == nil {
 		return nil
@@ -639,6 +677,10 @@ func (m *model) editSelected() tea.Cmd {
 
 // readOnly says so when e is in a calendar caltui cannot write to.
 func (m *model) readOnly(e Event) bool {
+	if e.Calendar == birthdaysHref {
+		m.setStatus("Birthdays come from your contacts: change them in contui", true)
+		return true
+	}
 	if c := m.calendar(e.Calendar); c != nil && c.ReadOnly {
 		m.setStatus(c.Name+" is shared to read only: its events cannot be changed here", true)
 		return true
@@ -803,7 +845,7 @@ func (m *model) searchEvents(q string) []Event {
 	now := m.now()
 	at := map[string]int{}
 	var found []Event
-	for _, e := range collectEvents(m.store.Collections, now.AddDate(-1, 0, 0), now.AddDate(2, 0, 0), true, m.parse) {
+	for _, e := range collectEvents(m.allCalendars(), now.AddDate(-1, 0, 0), now.AddDate(2, 0, 0), true, m.parse) {
 		if !strings.Contains(strings.ToLower(e.Title+"\n"+e.Location+"\n"+e.Notes), q) {
 			continue
 		}

@@ -163,7 +163,7 @@ func configCmd(args []string) error {
 	switch len(args) {
 	case 0:
 		fmt.Println("Settings in", configPath()+":")
-		for _, k := range []string{"account", "password_command", "default_calendar", "default_alert", "week_start", "day_start", "colors"} {
+		for _, k := range []string{"default_calendar", "default_alert", "week_start", "day_start", "colors", "birthdays"} {
 			fmt.Printf("  %-17s %-22s %s\n", k, configValue(cfg, k), configKeys[k])
 		}
 		return nil
@@ -194,6 +194,11 @@ func configValue(c Config, key string) string {
 		return strings.ToLower(c.WeekStart.String())
 	case "day_start":
 		return fmt.Sprint(c.DayStart)
+	case "birthdays":
+		if c.Birthdays {
+			return "on"
+		}
+		return "off"
 	case "colors":
 		if c.Colors {
 			return "on"

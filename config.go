@@ -27,6 +27,7 @@ type Config struct {
 	WeekStart       time.Weekday // Monday or Sunday
 	DayStart        int          // the hour the day and week views scroll to
 	Colors          bool
+	Birthdays       bool // the Birthdays calendar from contui's contacts
 
 	oldAccounts        []Account // account lines caltui kept before the shared list
 	oldPasswordCommand string
@@ -38,6 +39,7 @@ var configKeys = map[string]string{
 	"week_start":       "monday or sunday",
 	"day_start":        "the hour the day and week scroll to (0-23)",
 	"colors":           "on or off",
+	"birthdays":        "on or off: the Birthdays calendar from contui's contacts",
 }
 
 func configDir() string {
@@ -51,7 +53,7 @@ func configDir() string {
 func configPath() string { return filepath.Join(configDir(), "config") }
 
 func defaultConfig() Config {
-	return Config{DefaultAlert: -1, WeekStart: time.Monday, DayStart: 8, Colors: true}
+	return Config{DefaultAlert: -1, WeekStart: time.Monday, DayStart: 8, Colors: true, Birthdays: true}
 }
 
 // loadConfig reads the config; a missing file is the defaults.
@@ -90,6 +92,7 @@ func (c *Config) loadAccounts() error {
 		return err
 	}
 	c.Accounts, c.PasswordCommand = list, opts.PasswordCommand
+	birthdaysOn = c.Birthdays
 	return nil
 }
 
@@ -138,6 +141,8 @@ func (c *Config) set(key, val string) error {
 			return fmt.Errorf("day_start is an hour 0-23, not %q", val)
 		}
 		c.DayStart = h
+	case "birthdays":
+		c.Birthdays = val != "off" && val != "false" && val != "no"
 	case "colors":
 		c.Colors = val != "off" && val != "false" && val != "no"
 	default:

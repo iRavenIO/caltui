@@ -211,7 +211,7 @@ func (m *model) eventSuggestions(q string) []cmdline.Suggestion {
 	q = strings.ToLower(q)
 	pick := map[string]Event{}
 	var order []string
-	for _, e := range collectEvents(m.store.Collections, now.AddDate(-1, 0, 0), now.AddDate(2, 0, 0), false, m.parse) {
+	for _, e := range collectEvents(m.allCalendars(), now.AddDate(-1, 0, 0), now.AddDate(2, 0, 0), false, m.parse) {
 		if q != "" && !strings.Contains(strings.ToLower(e.Title), q) {
 			continue
 		}
@@ -519,7 +519,7 @@ func (m *model) resolveRef(ref string) (Event, error) {
 		return Event{}, errors.New("nothing is loaded yet")
 	}
 	now := m.now()
-	return resolveEvent(collectEvents(m.store.Collections, now.AddDate(-1, 0, 0), now.AddDate(2, 0, 0), true, m.parse), ref, m.day)
+	return resolveEvent(collectEvents(m.allCalendars(), now.AddDate(-1, 0, 0), now.AddDate(2, 0, 0), true, m.parse), ref, m.day)
 }
 
 func contains(ss []string, s string) bool {
@@ -544,7 +544,7 @@ func (m *model) findEventAnywhere(id string) (Event, bool) {
 		return e, true
 	}
 	now := m.now()
-	for _, e := range collectEvents(m.store.Collections, now.AddDate(-1, 0, 0), now.AddDate(2, 0, 0), true, m.parse) {
+	for _, e := range collectEvents(m.allCalendars(), now.AddDate(-1, 0, 0), now.AddDate(2, 0, 0), true, m.parse) {
 		if e.ID == id {
 			return e, true
 		}

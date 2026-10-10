@@ -322,6 +322,12 @@ func (a *app) cmdCalendars(args []string) error {
 		return err
 	}
 	defer s.Close()
+	cals := s.Collections
+	if b := birthdayCalendar(); b != nil {
+		bc := *b
+		bc.Hidden = !a.cfg.Birthdays
+		cals = append(append([]*CalState{}, cals...), &bc)
+	}
 	if *asJSON {
 		type cal struct {
 			Name     string `json:"name"`
@@ -333,13 +339,13 @@ func (a *app) cmdCalendars(args []string) error {
 			Events   int    `json:"events"`
 		}
 		out := []cal{}
-		for _, c := range s.Collections {
+		for _, c := range cals {
 			out = append(out, cal{Name: calendarName(a.cfg, s, c), Account: a.cfg.accountLabel(c.Account), Writable: !c.ReadOnly,
 				Color: c.Color, Href: c.Href, Hidden: c.Hidden, Events: len(c.Objects)})
 		}
 		return a.encode(out)
 	}
-	for _, c := range s.Collections {
+	for _, c := range cals {
 		mark := ""
 		if c.Hidden {
 			mark = "  (hidden)"
@@ -834,6 +840,8 @@ func (a *app) printJSON(s *Store, v any) error {
 		je := jsonEvent{Event: e}
 		if c := s.Collection(e.Calendar); c != nil {
 			je.CalendarName = c.Name
+		} else if e.Calendar == birthdaysHref {
+			je.CalendarName = "Birthdays"
 		}
 		return je
 	}
