@@ -15,8 +15,8 @@ looks and works like Calendar on a Mac. Public, MIT, one file per platform
   assistants such as susu.
 
 Not in the first version: Reminders (Apple moved them off CalDAV),
-Google or other CalDAV servers (the code is not iCloud-only, but only
-iCloud is tested), inviting people (iCloud would send emails), Windows.
+other CalDAV servers, inviting people (iCloud would send emails), Windows.
+Google comes next (see "Next: Google").
 
 ## How it talks to iCloud
 
@@ -195,3 +195,20 @@ app-specific password), the keys and the commands.
 4. The window: week, day, month, year, details, form, sidebar.
 5. susu: the calendar skill and the reminders.
 6. README, release.
+
+## Next: Google
+
+After iCloud works, Google calendars join as a second kind of account,
+shown side by side with the iCloud ones, as in Apple Calendar.
+
+- Google also speaks CalDAV (`https://apidata.googleusercontent.com/caldav/v2/`),
+  so the client, recurrence, time zones and writing are shared. Accounts
+  are a list; each has its own calendars, colours and sync state.
+- Login is a browser sign-in and nothing else: `caltui login google` opens
+  the browser, the person signs in with Google, and the browser comes back
+  to caltui (OAuth with PKCE and a loopback redirect). Nobody makes their own
+  client ID. caltui ships its own Google OAuth client; the refresh token
+  goes into the keychain like the iCloud password.
+- That shared client has to pass Google's verification for the calendar
+  scope before the public can use it without the "unverified app" warning
+  and the 7-day login expiry of a testing app.
