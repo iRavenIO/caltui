@@ -156,3 +156,32 @@ func TestCleanPassword(t *testing.T) {
 		t.Errorf("shape: %s", s)
 	}
 }
+
+func TestEditSecret(t *testing.T) {
+	for in, want := range map[string]string{
+		"abcd-efgh-ijkl-mnop\r":                   "abcd-efgh-ijkl-mnop",
+		"\x1b[200~abcd-efgh-ijkl-mnop\x1b[201~\r": "abcd-efgh-ijkl-mnop",
+		"abcx\x7fd-efgh-ijkl-mnop\n":              "abcd-efgh-ijkl-mnop",
+		"wrong\x15abcd-efgh-ijkl-mnop\r":          "abcd-efgh-ijkl-mnop",
+		"abcd\x1b[D-efgh-ijkl-mnop\r":             "abcd-efgh-ijkl-mnop",
+		"abcd-efgh-ijkl-mnop":                     "abcd-efgh-ijkl-mnop", // no Enter, input ends
+		"pässwörd\x7f\r":                          "pässwör",
+	} {
+		var out strings.Builder
+		got, err := editSecret(strings.NewReader(in), &out)
+		if err != nil || got != want {
+			t.Errorf("%q: %q %v", in, got, err)
+		}
+		if strings.Contains(out.String(), "abcd") || strings.Contains(out.String(), "pä") {
+			t.Errorf("%q: the password was echoed: %q", in, out.String())
+		}
+	}
+	var out strings.Builder
+	got, _ := editSecret(strings.NewReader("ab\r"), &out)
+	if got != "ab" || out.String() != "••\r\n" {
+		t.Errorf("marks: %q", out.String())
+	}
+	if _, err := editSecret(strings.NewReader("ab\x03"), &out); err == nil {
+		t.Error("ctrl-c must cancel")
+	}
+}

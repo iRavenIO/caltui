@@ -72,8 +72,11 @@ func dispatch(cmd string, args []string) error {
 					}
 					return line, nil
 				}
-				b, err := term.ReadPassword(int(os.Stdin.Fd()))
-				return string(b), err
+				pw, err := readSecret(os.Stdin, os.Stdout)
+				if err == nil {
+					fmt.Printf("(%d characters)\n", len([]rune(cleanPassword(pw))))
+				}
+				return pw, err
 			},
 		}, cfg)
 	case "logout":
