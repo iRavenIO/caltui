@@ -58,7 +58,6 @@ func TestBirthdayOf(t *testing.T) {
 	}
 }
 
-
 func TestBirthdaysCalendar(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	if birthdayCalendar() != nil {
