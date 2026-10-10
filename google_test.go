@@ -28,11 +28,12 @@ type fakeGoogle struct {
 	access   string
 	codes    map[string]bool
 	refreshs int
+	granted  string // the permissions the person ticked
 }
 
 func newFakeGoogle(t *testing.T) *fakeGoogle {
 	g := &fakeGoogle{dav: newFakeICloud(t), email: "kousha@gmail.com", refresh: "refresh-1", access: "access-1",
-		codes: map[string]bool{}}
+		codes: map[string]bool{}, granted: googleScope + " openid email"}
 	g.srv = httptest.NewServer(http.HandlerFunc(g.serve))
 	t.Cleanup(g.srv.Close)
 	old := [4]string{googleCalDAV, googleAPI, googleAuthURL, googleToken}
@@ -61,6 +62,7 @@ func (g *fakeGoogle) serve(w http.ResponseWriter, r *http.Request) {
 			}
 			claims, _ := json.Marshal(map[string]string{"email": g.email})
 			res["refresh_token"] = g.refresh
+			res["scope"] = g.granted
 			res["id_token"] = "e30." + base64.RawURLEncoding.EncodeToString(claims) + ".sig"
 		case "refresh_token":
 			if r.Form.Get("refresh_token") != g.refresh {
@@ -268,3 +270,19 @@ func (ta *testApp) dirtyCache(t *testing.T) {
 }
 
 func (ta *testApp) errOut() string { return ta.app.err.(*strings.Builder).String() }
+
+func TestGoogleSignInWithoutCalendarBox(t *testing.T) {
+	isolateConfig(t)
+	g := newFakeGoogle(t)
+	g.granted = "openid email" // the calendar box left empty
+	var out strings.Builder
+	cfg, _ := loadConfig()
+	err := login(context.Background(), loginIO{in: bufio.NewReader(strings.NewReader("")), out: &out,
+		open: g.browser(t), keychain: true}, cfg, kindGoogle)
+	if err == nil || !strings.Contains(err.Error(), "tick the box") {
+		t.Fatalf("a missing calendar permission must be said at sign-in: %v", err)
+	}
+	if cfg, _ := loadConfig(); len(cfg.Accounts) != 0 {
+		t.Fatalf("the account must not be added: %+v", cfg.Accounts)
+	}
+}

@@ -48,6 +48,9 @@ var (
 
 const googleScope = "https://www.googleapis.com/auth/calendar"
 
+var errNoCalendarScope = errors.New("Google gave caltui no access to the calendar: run caltui login google again " +
+	"and on Google's page tick the box \"See, edit, share and permanently delete all the calendars\"")
+
 func googleOAuth(redirect string) (*oauth2.Config, error) {
 	id, secret := googleClientID, googleClientSecret
 	if v := os.Getenv("CALTUI_GOOGLE_CLIENT_ID"); v != "" {
@@ -230,6 +233,8 @@ func (c *Client) getJSON(ctx context.Context, u string, v any) error {
 	switch {
 	case resp.StatusCode == 401:
 		return ErrAuth
+	case resp.StatusCode == 403 && strings.Contains(resp.Header.Get("Www-Authenticate"), "insufficient_scope"):
+		return errNoCalendarScope
 	case resp.StatusCode == 403 && strings.Contains(string(data), "accessNotConfigured"):
 		return errors.New("Google's Calendar API is not switched on for caltui's project")
 	case resp.StatusCode != 200:
@@ -307,6 +312,11 @@ func googleSignIn(ctx context.Context, lio loginIO) (user, refresh string, err e
 	}
 	if tok.RefreshToken == "" {
 		return "", "", errors.New("Google gave no lasting sign-in; try again")
+	}
+	// Google's permission page has a box per permission; one left empty
+	// means caltui may not see the calendar.
+	if granted, _ := tok.Extra("scope").(string); granted != "" && !strings.Contains(granted, googleScope) {
+		return "", "", errNoCalendarScope
 	}
 	user = emailOf(tok)
 	if user == "" {
