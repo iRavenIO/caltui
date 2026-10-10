@@ -158,9 +158,12 @@ func clockTime(w string) (h, m int, ok bool) {
 	return h, m, true
 }
 
-func isDate(w string) bool   { return dateRe.MatchString(w) }
-func isNumber(w string) bool { _, err := strconv.Atoi(strings.TrimRight(w, "stndrh")); return err == nil && w != "" }
-func isYear(w string) bool   { n, err := strconv.Atoi(w); return err == nil && n >= 1970 && n <= 2200 }
+func isDate(w string) bool { return dateRe.MatchString(w) }
+func isNumber(w string) bool {
+	_, err := strconv.Atoi(strings.TrimRight(w, "stndrh"))
+	return err == nil && w != ""
+}
+func isYear(w string) bool { n, err := strconv.Atoi(w); return err == nil && n >= 1970 && n <= 2200 }
 
 // monthDay is the day of a month; without a year, the next one to come.
 func monthDay(month int, dayWord string, words []string, yearAt int, now time.Time) (time.Time, error) {
