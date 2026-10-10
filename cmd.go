@@ -1,0 +1,733 @@
+package main
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// The commands, for people, scripts and assistants. Each reads the cache
+// and syncs first when it is more than a minute old; add and delete send
+// their change at once (or leave it in the outbox when offline). --json
+// prints what a program can read; IDs from it are what delete takes.
+
+type app struct {
+	out, err io.Writer
+	in       *bufio.Reader
+	now      func() time.Time
+	cfg      Config
+	connect  func(Config) (*Client, error)
+	isTTY    bool
+}
+
+func newApp() *app {
+	fi, _ := os.Stdin.Stat()
+	return &app{out: os.Stdout, err: os.Stderr, in: bufio.NewReader(os.Stdin), now: time.Now,
+		connect: client, isTTY: fi != nil && fi.Mode()&os.ModeCharDevice != 0}
+}
+
+// run executes one command; ok is false when name is not one.
+func (a *app) run(name string, args []string) (ok bool, err error) {
+	cmds := map[string]func([]string) error{
+		"today": a.cmdToday, "agenda": a.cmdAgenda, "show": a.cmdShow, "search": a.cmdSearch,
+		"add": a.cmdAdd, "delete": a.cmdDelete, "calendars": a.cmdCalendars, "sync": a.cmdSync,
+		"next": a.cmdNext,
+	}
+	f, ok := cmds[name]
+	if !ok {
+		return false, nil
+	}
+	cfg, err := loadConfig()
+	if err != nil {
+		return true, err
+	}
+	a.cfg = cfg
+	return true, f(args)
+}
+
+// parseArgs reads flags wherever they stand, so "add Lunch with Ali --at
+// mon 1pm" works as well as the usual order. The words that are not flags
+// are returned.
+func parseArgs(fs *flag.FlagSet, args []string) ([]string, error) {
+	fs.SetOutput(io.Discard)
+	var flags, words []string
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		name, _, hasValue := strings.Cut(strings.TrimLeft(arg, "-"), "=")
+		if !strings.HasPrefix(arg, "-") || arg == "-" || fs.Lookup(name) == nil {
+			if arg == "--" {
+				words = append(words, args[i+1:]...)
+				break
+			}
+			words = append(words, arg)
+			continue
+		}
+		flags = append(flags, arg)
+		if _, isBool := fs.Lookup(name).Value.(interface{ IsBoolFlag() bool }); !isBool && !hasValue && i+1 < len(args) {
+			flags = append(flags, args[i+1])
+			i++
+		}
+	}
+	if err := fs.Parse(flags); err != nil {
+		return nil, err
+	}
+	return words, nil
+}
+
+// --- the store, synced -----------------------------------------------------------
+
+// store opens the cache and syncs it when it is older than maxAge (0:
+// always). Being offline is not an error; the cache is used as it is.
+func (a *app) store(maxAge time.Duration) (*Store, error) {
+	if a.cfg.Account == "" && a.cfg.PasswordCommand == "" && os.Getenv("CALTUI_PASSWORD") == "" {
+		return nil, errNoPassword
+	}
+	s, err := openStore()
+	if err != nil {
+		return nil, err
+	}
+	if maxAge >= 0 && (maxAge == 0 || a.now().Sub(s.Synced) > maxAge || len(s.Outbox) > 0) {
+		if _, err := a.sync(s); err != nil {
+			s.Close()
+			return nil, err
+		}
+	}
+	return s, nil
+}
+
+func (a *app) sync(s *Store) (SyncReport, error) {
+	c, err := a.connect(a.cfg)
+	if err != nil {
+		return SyncReport{}, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	rep, err := s.Sync(ctx, c)
+	if err != nil {
+		return rep, err
+	}
+	if rep.Offline {
+		if s.Synced.IsZero() {
+			return rep, errors.New("iCloud cannot be reached and nothing is cached yet")
+		}
+		fmt.Fprintf(a.err, "caltui: offline; showing the calendars as of %s\n", s.Synced.In(a.now().Location()).Format("Mon 2 Jan 15:04"))
+	}
+	for _, t := range rep.Conflicts {
+		fmt.Fprintf(a.err, "caltui: %q was changed elsewhere, so your change to it was not saved\n", t)
+	}
+	return rep, s.Save()
+}
+
+// --- reading -------------------------------------------------------------------
+
+func (a *app) cmdToday(args []string) error {
+	fs := flag.NewFlagSet("today", flag.ContinueOnError)
+	asJSON := fs.Bool("json", false, "")
+	if _, err := parseArgs(fs, args); err != nil {
+		return err
+	}
+	return a.days(startOfDay(a.now()), 1, *asJSON)
+}
+
+func (a *app) cmdAgenda(args []string) error {
+	fs := flag.NewFlagSet("agenda", flag.ContinueOnError)
+	asJSON := fs.Bool("json", false, "")
+	n := fs.Int("days", 7, "")
+	from := fs.String("from", "", "")
+	if _, err := parseArgs(fs, args); err != nil {
+		return err
+	}
+	if *n < 1 || *n > 366 {
+		return errors.New("--days is 1 to 366")
+	}
+	start := startOfDay(a.now())
+	if *from != "" {
+		t, _, err := parseWhen(*from, a.now())
+		if err != nil {
+			return err
+		}
+		start = startOfDay(t)
+	}
+	return a.days(start, *n, *asJSON)
+}
+
+func (a *app) cmdShow(args []string) error {
+	fs := flag.NewFlagSet("show", flag.ContinueOnError)
+	asJSON := fs.Bool("json", false, "")
+	words, err := parseArgs(fs, args)
+	if err != nil {
+		return err
+	}
+	if len(words) == 0 {
+		return errors.New(`which day? e.g. caltui show tomorrow`)
+	}
+	t, _, err := parseWhen(strings.Join(words, " "), a.now())
+	if err != nil {
+		return err
+	}
+	return a.days(startOfDay(t), 1, *asJSON)
+}
+
+func (a *app) days(start time.Time, n int, asJSON bool) error {
+	s, err := a.store(time.Minute)
+	if err != nil {
+		return err
+	}
+	defer s.Close()
+	end := start.AddDate(0, 0, n)
+	events := s.Events(start, end, a.now().Location(), false)
+	if asJSON {
+		return a.printJSON(s, events)
+	}
+	if len(events) == 0 {
+		if n == 1 {
+			fmt.Fprintf(a.out, "%s: nothing\n", a.dayName(start))
+		} else {
+			fmt.Fprintln(a.out, "Nothing in the next", n, "days.")
+		}
+		return nil
+	}
+	for d := start; d.Before(end); d = d.AddDate(0, 0, 1) {
+		var today []Event
+		for _, e := range events {
+			if e.Start.Before(d.AddDate(0, 0, 1)) && e.End.After(d) || e.Start.Equal(d) {
+				today = append(today, e)
+			}
+		}
+		if len(today) == 0 && n > 1 {
+			continue
+		}
+		fmt.Fprintln(a.out, a.dayName(d))
+		for _, e := range today {
+			a.printEvent(s, e, d)
+		}
+		if n > 1 {
+			fmt.Fprintln(a.out)
+		}
+	}
+	return nil
+}
+
+func (a *app) cmdSearch(args []string) error {
+	fs := flag.NewFlagSet("search", flag.ContinueOnError)
+	asJSON := fs.Bool("json", false, "")
+	words, err := parseArgs(fs, args)
+	if err != nil {
+		return err
+	}
+	q := strings.ToLower(strings.TrimSpace(strings.Join(words, " ")))
+	if q == "" {
+		return errors.New("search for what?")
+	}
+	s, err := a.store(time.Minute)
+	if err != nil {
+		return err
+	}
+	defer s.Close()
+	now := a.now()
+	var found []Event
+	at := map[string]int{} // UID: index in found
+	for _, e := range s.Events(now.AddDate(-1, 0, 0), now.AddDate(2, 0, 0), now.Location(), true) {
+		if !strings.Contains(strings.ToLower(e.Title+"\n"+e.Location+"\n"+e.Notes), q) {
+			continue
+		}
+		// A repeating event shows once: its next occurrence, or else its last.
+		if i, ok := at[e.UID]; ok {
+			if found[i].Start.Before(now) {
+				found[i] = e
+			}
+			continue
+		}
+		at[e.UID] = len(found)
+		found = append(found, e)
+	}
+	if *asJSON {
+		return a.printJSON(s, found)
+	}
+	if len(found) == 0 {
+		fmt.Fprintln(a.out, "Nothing found.")
+	}
+	for _, e := range found {
+		fmt.Fprint(a.out, a.dayName(e.Start)+"  ")
+		a.printEvent(s, e, time.Time{})
+	}
+	return nil
+}
+
+// cmdNext prints the next event that has not started, for a status bar.
+func (a *app) cmdNext(args []string) error {
+	fs := flag.NewFlagSet("next", flag.ContinueOnError)
+	asJSON := fs.Bool("json", false, "")
+	if _, err := parseArgs(fs, args); err != nil {
+		return err
+	}
+	s, err := a.store(time.Minute)
+	if err != nil {
+		return err
+	}
+	defer s.Close()
+	now := a.now()
+	var next *Event
+	for _, e := range s.Events(now, now.AddDate(0, 0, 8), now.Location(), false) {
+		if !e.AllDay && !e.Start.Before(now) {
+			next = &e
+			break
+		}
+	}
+	if *asJSON {
+		if next == nil {
+			fmt.Fprintln(a.out, "null")
+			return nil
+		}
+		return a.printJSON(s, *next)
+	}
+	if next == nil {
+		fmt.Fprintln(a.out, "Nothing in the next week.")
+		return nil
+	}
+	at := next.Start.Format("15:04")
+	if !startOfDay(next.Start).Equal(startOfDay(now)) {
+		at = next.Start.Format("Mon 15:04")
+	}
+	fmt.Fprintf(a.out, "%s %s (in %s)\n", at, next.Title, humanDuration(next.Start.Sub(now).Round(time.Minute)))
+	return nil
+}
+
+func (a *app) cmdCalendars(args []string) error {
+	fs := flag.NewFlagSet("calendars", flag.ContinueOnError)
+	asJSON := fs.Bool("json", false, "")
+	if _, err := parseArgs(fs, args); err != nil {
+		return err
+	}
+	s, err := a.store(time.Minute)
+	if err != nil {
+		return err
+	}
+	defer s.Close()
+	if *asJSON {
+		type cal struct {
+			Name   string `json:"name"`
+			Color  string `json:"color"`
+			Href   string `json:"href"`
+			Hidden bool   `json:"hidden"`
+			Events int    `json:"events"`
+		}
+		out := []cal{}
+		for _, c := range s.Calendars {
+			out = append(out, cal{c.Name, c.Color, c.Href, c.Hidden, len(c.Objects)})
+		}
+		return a.encode(out)
+	}
+	for _, c := range s.Calendars {
+		mark := ""
+		if c.Hidden {
+			mark = "  (hidden)"
+		}
+		fmt.Fprintf(a.out, "%s %s%s\n", a.dot(c.Color), c.Name, mark)
+	}
+	return nil
+}
+
+func (a *app) cmdSync(args []string) error {
+	if len(args) > 0 {
+		return fmt.Errorf("sync takes no arguments")
+	}
+	s, err := a.store(-1) // -1: opened without the automatic sync
+	if err != nil {
+		return err
+	}
+	defer s.Close()
+	rep, err := a.sync(s)
+	if err != nil {
+		return err
+	}
+	if !rep.Offline {
+		fmt.Fprintf(a.out, "Synced: %d calendars, %d events read, %d removed, %d changes sent.\n",
+			len(s.Calendars), rep.Fetched, rep.Removed, rep.Sent)
+	}
+	return nil
+}
+
+// --- writing -------------------------------------------------------------------
+
+func (a *app) cmdAdd(args []string) error {
+	fs := flag.NewFlagSet("add", flag.ContinueOnError)
+	at := fs.String("at", "", "")
+	length := fs.String("for", "", "")
+	until := fs.String("until", "", "")
+	allDay := fs.Bool("all-day", false, "")
+	calName := fs.String("cal", "", "")
+	where := fs.String("where", "", "")
+	alert := fs.String("alert", "", "")
+	notes := fs.String("notes", "", "")
+	repeat := fs.String("repeat", "", "")
+	asJSON := fs.Bool("json", false, "")
+	words, err := parseArgs(fs, args)
+	if err != nil {
+		return err
+	}
+	now := a.now()
+	d := Draft{Title: strings.TrimSpace(strings.Join(words, " ")), Location: *where, Notes: *notes,
+		Alert: a.cfg.DefaultAlert}
+	if d.Title == "" {
+		return errors.New(`what is it called? e.g. caltui add Lunch with Ali --at "mon 1pm"`)
+	}
+	if *at == "" {
+		return errors.New(`when? add --at, e.g. --at "tomorrow 10:00"`)
+	}
+	start, hasTime, err := parseWhen(*at, now)
+	if err != nil {
+		return err
+	}
+	d.Start, d.AllDay = start, *allDay || !hasTime
+	if d.AllDay {
+		d.Start = startOfDay(start)
+	}
+	switch {
+	case *length != "" && *until != "":
+		return errors.New("--for or --until, not both")
+	case *length != "":
+		dur, err := parseDuration(*length)
+		if err != nil {
+			return err
+		}
+		if d.AllDay {
+			d.End = d.Start.AddDate(0, 0, max(1, int((dur+23*time.Hour)/(24*time.Hour))))
+		} else {
+			d.End = d.Start.Add(dur)
+		}
+	case *until != "":
+		end, endHasTime, err := parseWhen(*until, d.Start)
+		if err != nil {
+			return err
+		}
+		if d.AllDay {
+			d.End = startOfDay(end).AddDate(0, 0, 1) // "until fri" includes friday
+		} else {
+			// Read from the start: "--until 15:00" is that day, and an end
+			// before the start ("--at 23:00 --until 1:00") the next.
+			if !endHasTime {
+				return errors.New("--until needs a time, e.g. --until 15:00")
+			}
+			d.End = end
+		}
+	case d.AllDay:
+		d.End = d.Start.AddDate(0, 0, 1)
+	default:
+		d.End = d.Start.Add(time.Hour)
+	}
+	if *alert != "" {
+		if strings.EqualFold(*alert, "none") {
+			d.Alert = -1
+		} else {
+			dur, err := parseDuration(*alert)
+			if err != nil {
+				return fmt.Errorf("--alert: %v", err)
+			}
+			d.Alert = int(dur / time.Minute)
+		}
+	}
+	switch strings.ToLower(*repeat) {
+	case "", "daily", "weekly", "monthly", "yearly":
+		d.Repeat = strings.ToLower(*repeat)
+	default:
+		return errors.New("--repeat is daily, weekly, monthly or yearly")
+	}
+
+	s, err := a.store(time.Minute)
+	if err != nil {
+		return err
+	}
+	defer s.Close()
+	cal, err := a.pickCalendar(s, *calName)
+	if err != nil {
+		return err
+	}
+	uid, data, err := newEventICS(d, now)
+	if err != nil {
+		return err
+	}
+	href := strings.TrimSuffix(cal.Href, "/") + "/" + uid + ".ics"
+	s.Queue(Change{Op: "put", Calendar: cal.Href, Href: href, Data: data, Title: d.Title})
+	if err := s.Save(); err != nil {
+		return err
+	}
+	if _, err := a.sync(s); err != nil {
+		return fmt.Errorf("the event is saved here and will be sent with the next sync: %v", err)
+	}
+	var added Event
+	for _, e := range s.Events(d.Start.Add(-time.Minute), d.End.Add(time.Minute), now.Location(), true) {
+		if e.UID == uid {
+			added = e
+			break
+		}
+	}
+	if *asJSON {
+		return a.printJSON(s, added)
+	}
+	fmt.Fprint(a.out, "Added: ")
+	a.printEvent(s, added, time.Time{})
+	if s.pending(href) {
+		fmt.Fprintln(a.out, "(offline: it goes to iCloud with the next sync)")
+	}
+	return nil
+}
+
+func (a *app) pickCalendar(s *Store, name string) (*CalState, error) {
+	if name == "" {
+		name = a.cfg.DefaultCalendar
+	}
+	if name != "" {
+		if c := s.Calendar(name); c != nil {
+			return c, nil
+		}
+		var names []string
+		for _, c := range s.Calendars {
+			names = append(names, c.Name)
+		}
+		return nil, fmt.Errorf("no calendar %q; there are: %s", name, strings.Join(names, ", "))
+	}
+	if len(s.Calendars) == 0 {
+		return nil, errors.New("there are no calendars yet; run caltui sync")
+	}
+	return s.Calendars[0], nil
+}
+
+func (a *app) cmdDelete(args []string) error {
+	fs := flag.NewFlagSet("delete", flag.ContinueOnError)
+	yes := fs.Bool("yes", false, "")
+	all := fs.Bool("all", false, "")
+	words, err := parseArgs(fs, args)
+	if err != nil {
+		return err
+	}
+	if len(words) != 1 {
+		return errors.New("delete takes one event ID (from --json or the listings)")
+	}
+	s, err := a.store(time.Minute)
+	if err != nil {
+		return err
+	}
+	defer s.Close()
+	e, ok := findEvent(s, words[0], a.now())
+	if !ok {
+		return fmt.Errorf("no event %s", words[0])
+	}
+	what := fmt.Sprintf("%q on %s", e.Title, a.when(e))
+	if e.Repeats {
+		if *all {
+			what = fmt.Sprintf("every %q (the whole repeating event)", e.Title)
+		} else {
+			what += " (only this one; --all for every one)"
+		}
+	}
+	if !*yes {
+		if !a.isTTY {
+			return errors.New("add --yes to delete without asking")
+		}
+		fmt.Fprintf(a.out, "Delete %s? [y/N] ", what)
+		ans, _ := a.in.ReadString('\n')
+		if a := strings.ToLower(strings.TrimSpace(ans)); a != "y" && a != "yes" {
+			return errors.New("not deleted")
+		}
+	}
+	cal := s.Calendar(e.Calendar)
+	obj := cal.Objects[e.Href]
+	if e.Repeats && !*all {
+		data, err := deleteOccurrenceICS(obj.Data, e)
+		if err != nil {
+			return err
+		}
+		s.Queue(Change{Op: "put", Calendar: cal.Href, Href: e.Href, ETag: obj.ETag, Data: data, Title: e.Title})
+	} else {
+		s.Queue(Change{Op: "delete", Calendar: cal.Href, Href: e.Href, ETag: obj.ETag, Title: e.Title})
+	}
+	if err := s.Save(); err != nil {
+		return err
+	}
+	rep, err := a.sync(s)
+	if err != nil {
+		return fmt.Errorf("deleted here; it goes to iCloud with the next sync: %v", err)
+	}
+	if len(rep.Conflicts) == 0 {
+		fmt.Fprintf(a.out, "Deleted %s.\n", what)
+	}
+	return nil
+}
+
+// findEvent finds an occurrence by its ID, a year back and two ahead.
+func findEvent(s *Store, id string, now time.Time) (Event, bool) {
+	for _, e := range s.Events(now.AddDate(-1, 0, 0), now.AddDate(2, 0, 0), now.Location(), true) {
+		if e.ID == id {
+			return e, true
+		}
+	}
+	return Event{}, false
+}
+
+// --- printing ------------------------------------------------------------------
+
+type jsonEvent struct {
+	Event
+	CalendarName string `json:"calendar_name"`
+}
+
+func (a *app) printJSON(s *Store, v any) error {
+	conv := func(e Event) jsonEvent {
+		je := jsonEvent{Event: e}
+		if c := s.Calendar(e.Calendar); c != nil {
+			je.CalendarName = c.Name
+		}
+		return je
+	}
+	switch v := v.(type) {
+	case Event:
+		return a.encode(conv(v))
+	case []Event:
+		out := make([]jsonEvent, 0, len(v))
+		for _, e := range v {
+			out = append(out, conv(e))
+		}
+		return a.encode(out)
+	}
+	return a.encode(v)
+}
+
+func (a *app) encode(v any) error {
+	enc := json.NewEncoder(a.out)
+	enc.SetIndent("", "  ")
+	return enc.Encode(v)
+}
+
+// printEvent prints one line: time, title, place, calendar, ID. On day
+// (when given), a multi-day event shows what part of it falls that day.
+func (a *app) printEvent(s *Store, e Event, day time.Time) {
+	when := "all-day     "
+	if !e.AllDay {
+		start, end := e.Start.Format("15:04"), e.End.Format("15:04")
+		if !day.IsZero() && e.Start.Before(day) {
+			start = "  ..."
+		}
+		if !day.IsZero() && !e.End.Before(day.AddDate(0, 0, 1)) {
+			end = "..."
+		}
+		when = start + "-" + end
+		if e.End.Equal(e.Start) {
+			when = start + "      "
+		}
+	}
+	line := when + "  " + a.dot(colorOf(s, e)) + " " + e.Title
+	if e.Location != "" {
+		line += "  @ " + strings.ReplaceAll(e.Location, "\n", ", ")
+	}
+	if e.Repeats {
+		line += "  ↻"
+	}
+	fmt.Fprintf(a.out, "  %s  %s\n", line, a.faint("["+e.ID+"]"))
+}
+
+func colorOf(s *Store, e Event) string {
+	if c := s.Calendar(e.Calendar); c != nil {
+		return c.Color
+	}
+	return ""
+}
+
+func (a *app) dayName(t time.Time) string {
+	today := startOfDay(a.now())
+	switch startOfDay(t).Sub(today).Round(time.Hour) / (24 * time.Hour) {
+	case 0:
+		return "Today, " + t.Format("Monday 2 January")
+	case 1:
+		return "Tomorrow, " + t.Format("Monday 2 January")
+	case -1:
+		return "Yesterday, " + t.Format("Monday 2 January")
+	}
+	if t.Year() != today.Year() {
+		return t.Format("Monday 2 January 2006")
+	}
+	return t.Format("Monday 2 January")
+}
+
+func (a *app) when(e Event) string {
+	if e.AllDay {
+		return e.Start.Format("Mon 2 Jan")
+	}
+	return e.Start.Format("Mon 2 Jan 15:04")
+}
+
+// dot is a calendar's colour as a coloured ●, when output is a terminal.
+func (a *app) dot(hex string) string {
+	r, g, b, ok := rgb(hex)
+	if !ok || !a.colors() {
+		return "●"
+	}
+	return fmt.Sprintf("\x1b[38;2;%d;%d;%dm●\x1b[0m", r, g, b)
+}
+
+func (a *app) faint(s string) string {
+	if !a.colors() {
+		return s
+	}
+	return "\x1b[2m" + s + "\x1b[0m"
+}
+
+func (a *app) colors() bool {
+	if !a.cfg.Colors || os.Getenv("NO_COLOR") != "" {
+		return false
+	}
+	f, ok := a.out.(*os.File)
+	if !ok {
+		return false
+	}
+	fi, err := f.Stat()
+	return err == nil && fi.Mode()&os.ModeCharDevice != 0
+}
+
+func rgb(hex string) (r, g, b int, ok bool) {
+	hex = strings.TrimPrefix(hex, "#")
+	if len(hex) < 6 {
+		return 0, 0, 0, false
+	}
+	v, err := strconv.ParseUint(hex[:6], 16, 32)
+	if err != nil {
+		return 0, 0, 0, false
+	}
+	return int(v >> 16), int(v >> 8 & 0xff), int(v & 0xff), true
+}
+
+func startOfDay(t time.Time) time.Time {
+	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, t.Location())
+}
+
+func humanDuration(d time.Duration) string {
+	switch {
+	case d < time.Minute:
+		return "less than a minute"
+	case d < time.Hour:
+		return fmt.Sprintf("%d min", int(d/time.Minute))
+	case d < 24*time.Hour:
+		h, m := int(d/time.Hour), int(d%time.Hour/time.Minute)
+		if m == 0 {
+			return fmt.Sprintf("%dh", h)
+		}
+		return fmt.Sprintf("%dh %dm", h, m)
+	}
+	days, h := int(d/(24*time.Hour)), int(d%(24*time.Hour)/time.Hour)
+	out := "1 day"
+	if days > 1 {
+		out = fmt.Sprintf("%d days", days)
+	}
+	if h > 0 && days < 3 {
+		out += fmt.Sprintf(" %dh", h)
+	}
+	return out
+}

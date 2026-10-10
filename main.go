@@ -1,17 +1,140 @@
 package main
 
 import (
+	"bufio"
+	"context"
+	"errors"
 	"fmt"
 	"os"
+	"strings"
+
+	"golang.org/x/term"
 )
 
 // version is set at build time: -ldflags "-X main.version=v0.1.0".
 var version = "dev"
 
+const usage = `caltui: Apple Calendar in the terminal, synced with iCloud
+
+  caltui                          the calendar window
+  caltui login | logout           sign in to iCloud with an app-specific password
+  caltui today [--json]           today's events
+  caltui agenda [--days 7] [--from WHEN] [--json]
+  caltui show WHEN [--json]       one day: tomorrow, fri, 2026-10-12
+  caltui search TEXT [--json]
+  caltui add TITLE --at WHEN [--for 1h | --until WHEN] [--all-day]
+             [--cal NAME] [--where TEXT] [--alert 15m|none] [--notes TEXT]
+             [--repeat daily|weekly|monthly|yearly] [--json]
+  caltui delete ID [--all] [--yes]
+  caltui calendars [--json]
+  caltui sync
+  caltui next [--json]            the next event, for a status bar
+  caltui config [KEY [VALUE]]     settings (see caltui config)
+  caltui version
+
+WHEN is said as you would say it: "tomorrow 10:00", "fri 2pm", "next monday",
+"oct 12", "2026-10-12 9am", "in 2 hours".
+`
+
 func main() {
-	if len(os.Args) > 1 && (os.Args[1] == "--version" || os.Args[1] == "version") {
-		fmt.Println("caltui", version)
-		return
+	cmd, args := "", []string(nil)
+	if len(os.Args) > 1 {
+		cmd, args = os.Args[1], os.Args[2:]
 	}
-	fmt.Println("caltui: work in progress")
+	if err := dispatch(cmd, args); err != nil {
+		fmt.Fprintln(os.Stderr, "caltui:", err)
+		os.Exit(1)
+	}
+}
+
+func dispatch(cmd string, args []string) error {
+	switch cmd {
+	case "":
+		return errors.New("the window is not built yet; see caltui help")
+	case "-h", "--help", "help":
+		fmt.Print(usage)
+		return nil
+	case "-v", "--version", "version":
+		fmt.Println("caltui", version)
+		return nil
+	case "login":
+		cfg, err := loadConfig()
+		if err != nil {
+			return err
+		}
+		return login(context.Background(), loginIO{
+			in: bufio.NewReader(os.Stdin), out: os.Stdout, server: iCloudURL, keychain: true,
+			secret: func() (string, error) {
+				if !term.IsTerminal(int(os.Stdin.Fd())) {
+					line, err := bufio.NewReader(os.Stdin).ReadString('\n')
+					if line == "" {
+						return "", err
+					}
+					return line, nil
+				}
+				b, err := term.ReadPassword(int(os.Stdin.Fd()))
+				return string(b), err
+			},
+		}, cfg)
+	case "logout":
+		cfg, err := loadConfig()
+		if err != nil {
+			return err
+		}
+		return logout(os.Stdout, cfg)
+	case "config":
+		return configCmd(args)
+	}
+	if ok, err := newApp().run(cmd, args); ok {
+		return err
+	}
+	return fmt.Errorf("unknown command %q; see caltui help", cmd)
+}
+
+func configCmd(args []string) error {
+	cfg, err := loadConfig()
+	if err != nil && len(args) < 2 {
+		return err
+	}
+	switch len(args) {
+	case 0:
+		fmt.Println("Settings in", configPath()+":")
+		for _, k := range []string{"account", "password_command", "default_calendar", "default_alert", "week_start", "day_start", "colors"} {
+			fmt.Printf("  %-17s %-22s %s\n", k, configValue(cfg, k), configKeys[k])
+		}
+		return nil
+	case 1:
+		if _, ok := configKeys[args[0]]; !ok {
+			return fmt.Errorf("unknown setting %q", args[0])
+		}
+		fmt.Println(configValue(cfg, args[0]))
+		return nil
+	}
+	return setConfigValue(args[0], strings.Join(args[1:], " "))
+}
+
+func configValue(c Config, key string) string {
+	switch key {
+	case "account":
+		return c.Account
+	case "password_command":
+		return c.PasswordCommand
+	case "default_calendar":
+		return c.DefaultCalendar
+	case "default_alert":
+		if c.DefaultAlert < 0 {
+			return "none"
+		}
+		return fmt.Sprintf("%dm", c.DefaultAlert)
+	case "week_start":
+		return strings.ToLower(c.WeekStart.String())
+	case "day_start":
+		return fmt.Sprint(c.DayStart)
+	case "colors":
+		if c.Colors {
+			return "on"
+		}
+		return "off"
+	}
+	return ""
 }
