@@ -141,8 +141,8 @@ func (m *model) reload() {
 		return
 	}
 	m.store, m.loadedAt = s, mod
-	if m.sideSel >= len(s.Calendars) {
-		m.sideSel = max(0, len(s.Calendars)-1)
+	if m.sideSel >= len(s.Collections) {
+		m.sideSel = max(0, len(s.Collections)-1)
 	}
 }
 
@@ -175,7 +175,7 @@ func syncOnce(cfg Config, change func(*Store) error) (SyncReport, error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	rep, err := s.Sync(ctx, cfg.Accounts, func(a Account) (*Client, error) { return accountClient(cfg, a) })
+	rep, err := syncStore(ctx, s, cfg.Accounts, func(a Account) (*Client, error) { return accountClient(cfg, a) })
 	if err != nil {
 		return rep, err
 	}
@@ -212,7 +212,7 @@ func (m *model) events(from, to time.Time) []Event {
 	if m.store == nil {
 		return nil
 	}
-	return collectEvents(m.store.Calendars, from, to, false, m.parse)
+	return collectEvents(m.store.Collections, from, to, false, m.parse)
 }
 
 func (m *model) dayEvents(day time.Time) []Event {
@@ -223,7 +223,7 @@ func (m *model) calendar(href string) *CalState {
 	if m.store == nil {
 		return nil
 	}
-	return m.store.Calendar(href)
+	return m.store.Collection(href)
 }
 
 func (m *model) findEvent(id string) (Event, bool) {
@@ -431,11 +431,11 @@ func (m *model) key(k tea.KeyMsg) tea.Cmd {
 			m.sideSel = max(0, m.sideSel-1)
 		case "down", "j":
 			if m.store != nil {
-				m.sideSel = min(len(m.store.Calendars)-1, m.sideSel+1)
+				m.sideSel = min(len(m.store.Collections)-1, m.sideSel+1)
 			}
 		case " ", "enter":
-			if m.store != nil && m.sideSel < len(m.store.Calendars) {
-				return m.toggleCalendar(m.store.Calendars[m.sideSel].Href)
+			if m.store != nil && m.sideSel < len(m.store.Collections) {
+				return m.toggleCalendar(m.store.Collections[m.sideSel].Href)
 			}
 		case "q":
 			return tea.Quit
@@ -588,7 +588,7 @@ func (m *model) toggleCalendar(href string) tea.Cmd {
 	return func() tea.Msg {
 		s, err := openStore()
 		if err == nil {
-			if sc := s.Calendar(href); sc != nil {
+			if sc := s.Collection(href); sc != nil {
 				sc.Hidden = hidden
 				err = s.Save()
 			}
@@ -802,7 +802,7 @@ func (m *model) searchEvents(q string) []Event {
 	now := m.now()
 	at := map[string]int{}
 	var found []Event
-	for _, e := range collectEvents(m.store.Calendars, now.AddDate(-1, 0, 0), now.AddDate(2, 0, 0), true, m.parse) {
+	for _, e := range collectEvents(m.store.Collections, now.AddDate(-1, 0, 0), now.AddDate(2, 0, 0), true, m.parse) {
 		if !strings.Contains(strings.ToLower(e.Title+"\n"+e.Location+"\n"+e.Notes), q) {
 			continue
 		}

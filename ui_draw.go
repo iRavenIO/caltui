@@ -283,7 +283,7 @@ func (m *model) drawSidebar(cv *ui.Canvas, x, y, w, h int) {
 		return
 	}
 	account := "-"
-	for i, c := range m.store.Calendars {
+	for i, c := range m.store.Collections {
 		if c.Account != account {
 			// Each account's calendars under its name, as in Calendar.
 			account = c.Account

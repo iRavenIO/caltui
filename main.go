@@ -212,7 +212,7 @@ func accountsCmd(w io.Writer, cfg Config) error {
 	for _, a := range cfg.Accounts {
 		n := 0
 		if s != nil {
-			for _, c := range s.Calendars {
+			for _, c := range s.Collections {
 				if c.Account == a.ID() {
 					n++
 				}

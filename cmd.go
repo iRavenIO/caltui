@@ -112,7 +112,7 @@ func (a *app) store(maxAge time.Duration) (*Store, error) {
 func (a *app) sync(s *Store) (SyncReport, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	rep, err := s.Sync(ctx, a.cfg.Accounts, func(acc Account) (*Client, error) { return a.connect(a.cfg, acc) })
+	rep, err := syncStore(ctx, s, a.cfg.Accounts, func(acc Account) (*Client, error) { return a.connect(a.cfg, acc) })
 	if err != nil {
 		return rep, err
 	}
@@ -193,7 +193,7 @@ func (a *app) days(start time.Time, n int, asJSON bool) error {
 	}
 	defer s.Close()
 	end := start.AddDate(0, 0, n)
-	events := s.Events(start, end, a.now().Location(), false)
+	events := storeEvents(s, start, end, a.now().Location(), false)
 	if asJSON {
 		return a.printJSON(s, events)
 	}
@@ -245,7 +245,7 @@ func (a *app) cmdSearch(args []string) error {
 	now := a.now()
 	var found []Event
 	at := map[string]int{} // UID: index in found
-	for _, e := range s.Events(now.AddDate(-1, 0, 0), now.AddDate(2, 0, 0), now.Location(), true) {
+	for _, e := range storeEvents(s, now.AddDate(-1, 0, 0), now.AddDate(2, 0, 0), now.Location(), true) {
 		if !strings.Contains(strings.ToLower(e.Title+"\n"+e.Location+"\n"+e.Notes), q) {
 			continue
 		}
@@ -286,7 +286,7 @@ func (a *app) cmdNext(args []string) error {
 	defer s.Close()
 	now := a.now()
 	var next *Event
-	for _, e := range s.Events(now, now.AddDate(0, 0, 8), now.Location(), false) {
+	for _, e := range storeEvents(s, now, now.AddDate(0, 0, 8), now.Location(), false) {
 		if !e.AllDay && !e.Start.Before(now) {
 			next = &e
 			break
@@ -333,13 +333,13 @@ func (a *app) cmdCalendars(args []string) error {
 			Events   int    `json:"events"`
 		}
 		out := []cal{}
-		for _, c := range s.Calendars {
+		for _, c := range s.Collections {
 			out = append(out, cal{Name: calendarName(a.cfg, s, c), Account: a.cfg.accountLabel(c.Account), Writable: !c.ReadOnly,
 				Color: c.Color, Href: c.Href, Hidden: c.Hidden, Events: len(c.Objects)})
 		}
 		return a.encode(out)
 	}
-	for _, c := range s.Calendars {
+	for _, c := range s.Collections {
 		mark := ""
 		if c.Hidden {
 			mark = "  (hidden)"
@@ -367,7 +367,7 @@ func (a *app) cmdSync(args []string) error {
 	}
 	if !rep.Offline {
 		fmt.Fprintf(a.out, "Synced: %d calendars, %d events read, %d removed, %d changes sent.\n",
-			len(s.Calendars), rep.Fetched, rep.Removed, rep.Sent)
+			len(s.Collections), rep.Fetched, rep.Removed, rep.Sent)
 	}
 	return nil
 }
@@ -472,7 +472,7 @@ func (a *app) cmdAdd(args []string) error {
 		return err
 	}
 	href := strings.TrimSuffix(cal.Href, "/") + "/" + uid + ".ics"
-	s.Queue(Change{Op: "put", Calendar: cal.Href, Href: href, Data: data, Title: d.Title})
+	s.Queue(Change{Op: "put", Collection: cal.Href, Href: href, Data: data, Title: d.Title})
 	if err := s.Save(); err != nil {
 		return err
 	}
@@ -480,7 +480,7 @@ func (a *app) cmdAdd(args []string) error {
 		return fmt.Errorf("the event is saved here and will be sent with the next sync: %v", err)
 	}
 	var added Event
-	for _, e := range s.Events(d.Start.Add(-time.Minute), d.End.Add(time.Minute), now.Location(), true) {
+	for _, e := range storeEvents(s, d.Start.Add(-time.Minute), d.End.Add(time.Minute), now.Location(), true) {
 		if e.UID == uid {
 			added = e
 			break
@@ -491,7 +491,7 @@ func (a *app) cmdAdd(args []string) error {
 	}
 	fmt.Fprint(a.out, "Added: ")
 	a.printEvent(s, added, time.Time{})
-	if s.pending(href) {
+	if s.Pending(href) {
 		fmt.Fprintln(a.out, "(offline: it goes to iCloud with the next sync)")
 	}
 	return nil
@@ -664,7 +664,7 @@ func (a *app) cmdEdit(args []string) error {
 		return fmt.Errorf("saved here; it goes to iCloud with the next sync: %v", err)
 	}
 	var edited Event
-	for _, ev := range s.Events(d.Start.Add(-time.Minute), d.End.Add(time.Minute), now.Location(), true) {
+	for _, ev := range storeEvents(s, d.Start.Add(-time.Minute), d.End.Add(time.Minute), now.Location(), true) {
 		if ev.UID == e.UID && ev.Start.Equal(d.Start) {
 			edited = ev
 			break
@@ -675,7 +675,7 @@ func (a *app) cmdEdit(args []string) error {
 	}
 	fmt.Fprint(a.out, "Saved: ")
 	a.printEvent(s, edited, time.Time{})
-	if s.pending(edited.Href) {
+	if s.Pending(edited.Href) {
 		fmt.Fprintln(a.out, "(offline: it goes to iCloud with the next sync)")
 	}
 	return nil
@@ -686,7 +686,7 @@ func (a *app) pickCalendar(s *Store, name string) (*CalState, error) {
 		name = a.cfg.DefaultCalendar
 	}
 	if name == "" {
-		for _, c := range s.Calendars {
+		for _, c := range s.Collections {
 			if !c.ReadOnly {
 				return c, nil
 			}
@@ -707,11 +707,11 @@ func (a *app) pickCalendar(s *Store, name string) (*CalState, error) {
 // two accounts have one of that name ("Google/Work", "icloud/Home").
 func findCalendar(s *Store, cfg Config, name string) (*CalState, error) {
 	acct, cal, scoped := strings.Cut(name, "/")
-	if c := s.Calendar(name); c != nil && c.Href == name {
+	if c := s.Collection(name); c != nil && c.Href == name {
 		return c, nil
 	}
 	var hits []*CalState
-	for _, c := range s.Calendars {
+	for _, c := range s.Collections {
 		if strings.EqualFold(c.Name, name) {
 			hits = append(hits, c)
 			continue
@@ -729,7 +729,7 @@ func findCalendar(s *Store, cfg Config, name string) (*CalState, error) {
 		return hits[0], nil
 	case 0:
 		var names []string
-		for _, c := range s.Calendars {
+		for _, c := range s.Collections {
 			names = append(names, calendarName(cfg, s, c))
 		}
 		return nil, fmt.Errorf("no calendar %q; there are: %s", name, strings.Join(names, ", "))
@@ -744,7 +744,7 @@ func findCalendar(s *Store, cfg Config, name string) (*CalState, error) {
 // calendarName is a calendar's name, with its account when another
 // account has a calendar of the same name.
 func calendarName(cfg Config, s *Store, c *CalState) string {
-	for _, o := range s.Calendars {
+	for _, o := range s.Collections {
 		if o != c && strings.EqualFold(o.Name, c.Name) {
 			return cfg.accountLabel(c.Account) + "/" + c.Name
 		}
@@ -809,12 +809,12 @@ func (a *app) cmdDelete(args []string) error {
 // findEventRef finds an event by ID or title, a year back and two ahead;
 // of a repeating one the next occurrence from today.
 func findEventRef(s *Store, ref string, now time.Time) (Event, error) {
-	return resolveEvent(s.Events(now.AddDate(-1, 0, 0), now.AddDate(2, 0, 0), now.Location(), true), ref, startOfDay(now))
+	return resolveEvent(storeEvents(s, now.AddDate(-1, 0, 0), now.AddDate(2, 0, 0), now.Location(), true), ref, startOfDay(now))
 }
 
 // findEvent finds an occurrence by its ID, a year back and two ahead.
 func findEvent(s *Store, id string, now time.Time) (Event, bool) {
-	for _, e := range s.Events(now.AddDate(-1, 0, 0), now.AddDate(2, 0, 0), now.Location(), true) {
+	for _, e := range storeEvents(s, now.AddDate(-1, 0, 0), now.AddDate(2, 0, 0), now.Location(), true) {
 		if e.ID == id {
 			return e, true
 		}
@@ -832,7 +832,7 @@ type jsonEvent struct {
 func (a *app) printJSON(s *Store, v any) error {
 	conv := func(e Event) jsonEvent {
 		je := jsonEvent{Event: e}
-		if c := s.Calendar(e.Calendar); c != nil {
+		if c := s.Collection(e.Calendar); c != nil {
 			je.CalendarName = c.Name
 		}
 		return je
@@ -884,7 +884,7 @@ func (a *app) printEvent(s *Store, e Event, day time.Time) {
 }
 
 func colorOf(s *Store, e Event) string {
-	if c := s.Calendar(e.Calendar); c != nil {
+	if c := s.Collection(e.Calendar); c != nil {
 		return c.Color
 	}
 	return ""

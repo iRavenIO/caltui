@@ -262,7 +262,7 @@ func TestNewEditDeleteFromTheWindow(t *testing.T) {
 func TestHideCalendarAndMouse(t *testing.T) {
 	m, _ := uiFixture(t, 140, 44)
 	key(m, "tab", "down", " ")
-	if !m.calendar(m.store.Calendars[1].Href).Hidden || strings.Contains(screen(m), "Design r") {
+	if !m.calendar(m.store.Collections[1].Href).Hidden || strings.Contains(screen(m), "Design r") {
 		t.Fatal("hiding Work should hide its events")
 	}
 	key(m, " ", "tab")

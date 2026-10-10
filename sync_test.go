@@ -55,11 +55,11 @@ func TestSyncFetchesOnlyWhatChanged(t *testing.T) {
 
 	s := freshStore(t)
 	rep, err := syncOne(ctx, s, c)
-	if err != nil || rep.Fetched != 2 || len(s.Calendars) != 2 {
-		t.Fatalf("first sync: %+v %v (%d calendars)", rep, err, len(s.Calendars))
+	if err != nil || rep.Fetched != 2 || len(s.Collections) != 2 {
+		t.Fatalf("first sync: %+v %v (%d calendars)", rep, err, len(s.Collections))
 	}
 	day := time.Date(2026, 10, 12, 0, 0, 0, 0, time.UTC)
-	if ev := s.Events(day, day.AddDate(0, 0, 1), time.UTC, false); len(ev) != 2 {
+	if ev := storeEvents(s, day, day.AddDate(0, 0, 1), time.UTC, false); len(ev) != 2 {
 		t.Fatalf("events: %+v", ev)
 	}
 
@@ -81,7 +81,7 @@ func TestSyncFetchesOnlyWhatChanged(t *testing.T) {
 	if err != nil || rep.Fetched != 1 || rep.Removed != 1 {
 		t.Fatalf("sync after changes elsewhere: %+v %v", rep, err)
 	}
-	ev := s.Events(day, day.AddDate(0, 0, 1), time.UTC, false)
+	ev := storeEvents(s, day, day.AddDate(0, 0, 1), time.UTC, false)
 	if len(ev) != 1 || ev[0].Title != "Planning" {
 		t.Fatalf("after the changes: %+v", ev)
 	}
@@ -92,7 +92,7 @@ func TestSyncFetchesOnlyWhatChanged(t *testing.T) {
 	if rep, err := syncOne(ctx, s, c); err != nil || rep.Fetched != 1 {
 		t.Fatalf("full resync: %+v %v", rep, err)
 	}
-	if ev := s.Events(day, day.AddDate(0, 0, 1), time.UTC, false); len(ev) != 2 {
+	if ev := storeEvents(s, day, day.AddDate(0, 0, 1), time.UTC, false); len(ev) != 2 {
 		t.Fatalf("after a full resync: %+v", ev)
 	}
 
@@ -106,11 +106,11 @@ func TestSyncFetchesOnlyWhatChanged(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s2.Close()
-	if ev := s2.Events(day, day.AddDate(0, 0, 1), time.UTC, false); len(ev) != 2 || len(s2.Homes) != 1 {
+	if ev := storeEvents(s2, day, day.AddDate(0, 0, 1), time.UTC, false); len(ev) != 2 || len(s2.Homes) != 1 {
 		t.Fatalf("reopened: %+v homes %v", ev, s2.Homes)
 	}
-	s2.Calendar("work").Hidden = true
-	if ev := s2.Events(day, day.AddDate(0, 0, 1), time.UTC, false); len(ev) != 0 {
+	s2.Collection("work").Hidden = true
+	if ev := storeEvents(s2, day, day.AddDate(0, 0, 1), time.UTC, false); len(ev) != 0 {
 		t.Fatalf("a hidden calendar still shows: %+v", ev)
 	}
 }
@@ -123,23 +123,23 @@ func TestOutboxOfflineThenSent(t *testing.T) {
 	if _, err := syncOne(ctx, s, c); err != nil {
 		t.Fatal(err)
 	}
-	home := s.Calendar("Home")
+	home := s.Collection("Home")
 	href := strings.TrimSuffix(home.Href, "/") + "/new.ics"
 
 	// Offline: the change shows at once and waits.
 	dead := NewClient(f.front.URL, f.user, f.pass)
 	dead.SetTransport(downNetwork{})
-	s.Queue(Change{Op: "put", Calendar: home.Href, Href: href, Data: standup("new", "Dentist"), Title: "Dentist"})
+	s.Queue(Change{Op: "put", Collection: home.Href, Href: href, Data: standup("new", "Dentist"), Title: "Dentist"})
 	rep, err := syncOne(ctx, s, dead)
 	if err != nil || !rep.Offline || len(s.Outbox) != 1 {
 		t.Fatalf("offline: %+v %v outbox %d", rep, err, len(s.Outbox))
 	}
 	day := time.Date(2026, 10, 12, 0, 0, 0, 0, time.UTC)
-	if ev := s.Events(day, day.AddDate(0, 0, 1), time.UTC, false); len(ev) != 1 || ev[0].Title != "Dentist" {
+	if ev := storeEvents(s, day, day.AddDate(0, 0, 1), time.UTC, false); len(ev) != 1 || ev[0].Title != "Dentist" {
 		t.Fatalf("a queued event must show: %+v", ev)
 	}
 	// Edited again while still offline: one change, still a create.
-	s.Queue(Change{Op: "put", Calendar: home.Href, Href: href, Data: standup("new", "Dentist 2"), Title: "Dentist 2"})
+	s.Queue(Change{Op: "put", Collection: home.Href, Href: href, Data: standup("new", "Dentist 2"), Title: "Dentist 2"})
 	if len(s.Outbox) != 1 || s.Outbox[0].ETag != "" {
 		t.Fatalf("two edits should be one create: %+v", s.Outbox)
 	}
@@ -155,19 +155,19 @@ func TestOutboxOfflineThenSent(t *testing.T) {
 
 	// Changed elsewhere meanwhile: our edit is refused, the server's wins.
 	c.Put(ctx, href, standup("new", "Moved by phone"), obj.ETag, dav.Calendars)
-	s.Queue(Change{Op: "put", Calendar: home.Href, Href: href, ETag: obj.ETag, Data: standup("new", "Mine"), Title: "Mine"})
+	s.Queue(Change{Op: "put", Collection: home.Href, Href: href, ETag: obj.ETag, Data: standup("new", "Mine"), Title: "Mine"})
 	rep, err = syncOne(ctx, s, c)
 	if err != nil || len(rep.Conflicts) != 1 || rep.Conflicts[0] != "Mine" {
 		t.Fatalf("conflict: %+v %v", rep, err)
 	}
-	if ev := s.Events(day, day.AddDate(0, 0, 1), time.UTC, false); len(ev) != 1 || ev[0].Title != "Moved by phone" {
+	if ev := storeEvents(s, day, day.AddDate(0, 0, 1), time.UTC, false); len(ev) != 1 || ev[0].Title != "Moved by phone" {
 		t.Fatalf("the server's version should win: %+v", ev)
 	}
 
 	// Made and deleted while offline: nothing is ever sent.
 	other := strings.TrimSuffix(home.Href, "/") + "/gone.ics"
-	s.Queue(Change{Op: "put", Calendar: home.Href, Href: other, Data: standup("gone", "Oops")})
-	s.Queue(Change{Op: "delete", Calendar: home.Href, Href: other})
+	s.Queue(Change{Op: "put", Collection: home.Href, Href: other, Data: standup("gone", "Oops")})
+	s.Queue(Change{Op: "delete", Collection: home.Href, Href: other})
 	if len(s.Outbox) != 0 {
 		t.Fatalf("create then delete should cancel out: %+v", s.Outbox)
 	}
@@ -182,5 +182,5 @@ func (downNetwork) RoundTrip(*http.Request) (*http.Response, error) {
 
 // syncOne syncs a store with one iCloud account through c.
 func syncOne(ctx context.Context, s *Store, c *Client) (SyncReport, error) {
-	return s.Sync(ctx, []Account{{Kind: kindICloud, User: "kousha@example.com"}}, func(Account) (*Client, error) { return c, nil })
+	return syncStore(ctx, s, []Account{{Kind: kindICloud, User: "kousha@example.com"}}, func(Account) (*Client, error) { return c, nil })
 }

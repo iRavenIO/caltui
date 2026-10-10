@@ -71,7 +71,7 @@ func logout(out io.Writer, cfg Config, ref string) error {
 	if len(cfg.Accounts) == 1 {
 		os.Remove(storePath())
 	} else if s, err := openStore(); err == nil {
-		s.dropAccount(a.ID())
+		s.DropAccount(a.ID())
 		_ = s.Save()
 		s.Close()
 	}

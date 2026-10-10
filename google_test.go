@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"regexp"
 	"strings"
 	"testing"
@@ -235,29 +236,37 @@ func TestLegacyCacheBecomesICloud(t *testing.T) {
 	isolateConfig(t)
 	ta := newTestApp(t)
 	ta.must("add", "Old", "--at", "mon 10:00")
-	// A cache from before accounts: no account on the calendars, one home.
-	s, _ := openStore()
-	home := ""
-	for id, h := range s.Homes {
-		home = h
-		delete(s.Homes, id)
+	// Turn the cache into one from before accounts and davcache: "calendars"
+	// without accounts, one "home", outbox entries naming "calendar".
+	raw, _ := os.ReadFile(storePath())
+	var c map[string]any
+	json.Unmarshal(raw, &c)
+	cals := c["collections"].([]any)
+	for _, x := range cals {
+		delete(x.(map[string]any), "account")
 	}
-	s.Home = home
-	for _, c := range s.Calendars {
-		c.Account = ""
+	c["calendars"] = cals
+	delete(c, "collections")
+	for _, h := range c["homes"].(map[string]any) {
+		c["home"] = h
 	}
-	s.Save()
-	s.Close()
+	delete(c, "homes")
+	raw, _ = json.Marshal(c)
+	os.WriteFile(storePath(), raw, 0o600)
+
+	if ev := ta.events("show", "monday"); len(ev) != 1 || ev[0].Title != "Old" {
+		t.Fatalf("the old cache is read: %+v", ev)
+	}
 	ta.must("sync")
-	s, _ = openStore()
+	s, _ := openStore()
 	defer s.Close()
-	for _, c := range s.Calendars {
+	for _, c := range s.Collections {
 		if c.Account != "icloud:kousha@example.com" {
 			t.Fatalf("calendar %s has account %q", c.Name, c.Account)
 		}
 	}
-	if s.Home != "" || s.Homes["icloud:kousha@example.com"] == "" {
-		t.Fatalf("home %q homes %v", s.Home, s.Homes)
+	if s.Homes["icloud:kousha@example.com"] == "" {
+		t.Fatalf("homes %v", s.Homes)
 	}
 }
 

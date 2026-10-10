@@ -15,7 +15,7 @@ import (
 // in time is applied to the whole series. Another calendar moves the event
 // there.
 func queueEdit(s *Store, e Event, d Draft, calHref string, onlyThis bool) error {
-	cal := s.Calendar(e.Calendar)
+	cal := s.Collection(e.Calendar)
 	if cal == nil {
 		return errors.New("the calendar is gone")
 	}
@@ -50,20 +50,20 @@ func queueEdit(s *Store, e Event, d Draft, calHref string, onlyThis bool) error 
 		return err
 	}
 	if calHref == "" || calHref == cal.Href || onlyThis {
-		s.Queue(Change{Op: "put", Calendar: cal.Href, Href: e.Href, ETag: obj.ETag, Data: data, Title: d.Title})
+		s.Queue(Change{Op: "put", Collection: cal.Href, Href: e.Href, ETag: obj.ETag, Data: data, Title: d.Title})
 		return nil
 	}
 	// Another calendar: written there, then removed here.
 	newHref := strings.TrimSuffix(calHref, "/") + "/" + e.Href[strings.LastIndex(e.Href, "/")+1:]
-	s.Queue(Change{Op: "put", Calendar: calHref, Href: newHref, Data: data, Title: d.Title})
-	s.Queue(Change{Op: "delete", Calendar: cal.Href, Href: e.Href, ETag: obj.ETag, Title: d.Title})
+	s.Queue(Change{Op: "put", Collection: calHref, Href: newHref, Data: data, Title: d.Title})
+	s.Queue(Change{Op: "delete", Collection: cal.Href, Href: e.Href, ETag: obj.ETag, Title: d.Title})
 	return nil
 }
 
 // queueDelete removes an event; of a repeating one only this occurrence
 // unless all.
 func queueDelete(s *Store, e Event, all bool) error {
-	cal := s.Calendar(e.Calendar)
+	cal := s.Collection(e.Calendar)
 	if cal == nil {
 		return errors.New("the calendar is gone")
 	}
@@ -76,10 +76,10 @@ func queueDelete(s *Store, e Event, all bool) error {
 		if err != nil {
 			return err
 		}
-		s.Queue(Change{Op: "put", Calendar: cal.Href, Href: e.Href, ETag: obj.ETag, Data: data, Title: e.Title})
+		s.Queue(Change{Op: "put", Collection: cal.Href, Href: e.Href, ETag: obj.ETag, Data: data, Title: e.Title})
 		return nil
 	}
-	s.Queue(Change{Op: "delete", Calendar: cal.Href, Href: e.Href, ETag: obj.ETag, Title: e.Title})
+	s.Queue(Change{Op: "delete", Collection: cal.Href, Href: e.Href, ETag: obj.ETag, Title: e.Title})
 	return nil
 }
 

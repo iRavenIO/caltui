@@ -46,16 +46,6 @@ func debugged(c *Client) *Client {
 	return c
 }
 
-// Calendar is one collection of events.
-type Calendar struct {
-	Href      string `json:"href"`
-	Name      string `json:"name"`
-	Color     string `json:"color"` // #RRGGBB
-	CTag      string `json:"ctag"`
-	SyncToken string `json:"sync_token"`
-	ReadOnly  bool   `json:"read_only,omitempty"` // shown, not writable (a shared or holiday calendar)
-}
-
 // Calendars lists the event calendars in home (not reminders lists or the
 // scheduling inbox and outbox).
 func calendarList(ctx context.Context, c *Client, home string) ([]Calendar, error) {

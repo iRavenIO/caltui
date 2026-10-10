@@ -82,7 +82,7 @@ func baseForm(m *model) *eventForm {
 	f.fields[ffStart].kind, f.fields[ffEnd].kind = fWhen, fWhen
 	f.repeatV = []string{"", "daily", "weekly", "monthly", "yearly"}
 	if m.store != nil {
-		for _, c := range m.store.Calendars {
+		for _, c := range m.store.Collections {
 			if c.ReadOnly {
 				continue // shared to read only: nothing can be put there
 			}
@@ -354,7 +354,7 @@ func (m *model) saveForm() tea.Cmd {
 		m.sel = shortID(calHref + "#" + uid)
 		m.follow = true
 		return m.write(fmt.Sprintf("Added %q", d.Title), func(s *Store) error {
-			s.Queue(Change{Op: "put", Calendar: calHref, Href: href, Data: data, Title: d.Title})
+			s.Queue(Change{Op: "put", Collection: calHref, Href: href, Data: data, Title: d.Title})
 			return nil
 		})
 	}

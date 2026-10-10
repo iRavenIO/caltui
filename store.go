@@ -1,54 +1,26 @@
 package main
 
 import (
-	"encoding/json"
-	"errors"
 	"os"
 	"path/filepath"
 	"sort"
-	"strings"
 	"time"
 
-	"gitlab.com/koushamad/tuikit/fsx"
+	"gitlab.com/koushamad/tuikit/davcache"
 )
 
-// The local cache: every calendar with its events as the server has them
-// (data, etag, sync state), so the window opens at once and works offline.
-// Changes go into an outbox first and are sent from there, so a change made
-// offline goes out with the next sync. One JSON file, written atomically,
-// under a lock shared by the window and the commands.
+// The local cache is tuikit's davcache (shared with contui): every calendar
+// with its events as the server has them, so the window opens at once and
+// works offline, and an outbox of changes for the next sync. What is here
+// is caltui's part: where it lives and the events in it.
 
-// CalState is one calendar in the cache.
-type CalState struct {
-	Calendar
-	Account string            `json:"account,omitempty"` // the account's ID
-	Hidden  bool              `json:"hidden,omitempty"`
-	Objects map[string]Object `json:"objects"` // by href
-}
-
-// Change is a write waiting in the outbox.
-type Change struct {
-	Op       string `json:"op"` // "put" or "delete"
-	Calendar string `json:"calendar"`
-	Href     string `json:"href"`
-	ETag     string `json:"etag"` // the server version it was made on; "" for a new event
-	Data     string `json:"data,omitempty"`
-	Title    string `json:"title"`
-}
-
-// Store is the whole cache.
-type Store struct {
-	Account   string            `json:"account,omitempty"` // before accounts: unused
-	Home      string            `json:"home,omitempty"`    // before accounts: the iCloud home
-	Homes     map[string]string `json:"homes,omitempty"`   // an iCloud account's calendar home, by ID
-	Calendars []*CalState       `json:"calendars"`
-	Outbox    []Change          `json:"outbox,omitempty"`
-	Synced    time.Time         `json:"synced"`
-
-	unlock func()
-}
-
-var timeNow = time.Now
+type (
+	Store      = davcache.Cache
+	CalState   = davcache.Collection
+	Calendar   = davcache.Collection
+	Change     = davcache.Change
+	SyncReport = davcache.Report
+)
 
 func dataDir() string {
 	if d := os.Getenv("XDG_DATA_HOME"); d != "" {
@@ -58,88 +30,45 @@ func dataDir() string {
 	return filepath.Join(home, ".local", "share", "caltui")
 }
 
-func storePath() string { return filepath.Join(dataDir(), "cache.json") }
+func storePath() string { return davcache.Path(dataDir()) }
 
-// openStore reads the cache and holds its lock until Close. An empty or
-// missing cache is an empty store.
+// openStore reads the cache and holds its lock until Close.
 func openStore() (*Store, error) {
-	if err := os.MkdirAll(dataDir(), 0o700); err != nil {
-		return nil, err
-	}
-	unlock, err := fsx.Lock(filepath.Join(dataDir(), "cache.lock"))
+	s, err := davcache.Open(dataDir())
 	if err != nil {
 		return nil, err
 	}
-	s := &Store{unlock: unlock}
-	data, err := os.ReadFile(storePath())
-	switch {
-	case errors.Is(err, os.ErrNotExist):
-	case err != nil:
-		unlock()
-		return nil, err
-	default:
-		if err := json.Unmarshal(data, s); err != nil {
-			unlock()
-			return nil, errors.New("the cache is damaged; remove " + storePath() + " and sync again")
-		}
-	}
-	for _, c := range s.Calendars {
-		if c.Objects == nil {
-			c.Objects = map[string]Object{}
-		}
-	}
-	s.upgrade()
+	upgrade(s)
 	return s, nil
 }
 
-// upgrade gives a cache from before accounts (calendars without one) to
-// the first iCloud account, as soon as it is read.
-func (s *Store) upgrade() {
-	for _, c := range s.Calendars {
+// loadSnapshot reads the cache without its lock, for the window.
+func loadSnapshot() (*Store, time.Time, error) {
+	s, mod, err := davcache.Snapshot(dataDir())
+	if err != nil {
+		return nil, mod, err
+	}
+	upgrade(s)
+	return s, mod, nil
+}
+
+// upgrade gives calendars cached before there were accounts to the first
+// iCloud account, as soon as the cache is read.
+func upgrade(s *Store) {
+	for _, c := range s.Collections {
 		if c.Account == "" {
 			if cfg, err := loadConfig(); err == nil {
-				s.claimLegacy(cfg.Accounts)
+				s.ClaimLegacy(cfg.Accounts)
 			}
 			return
 		}
 	}
 }
 
-// Save writes the cache; Close releases the lock.
-func (s *Store) Save() error {
-	data, err := json.Marshal(s)
-	if err != nil {
-		return err
-	}
-	return fsx.WriteFileAtomic(storePath(), data, 0o600)
-}
-
-func (s *Store) Close() {
-	if s.unlock != nil {
-		s.unlock()
-		s.unlock = nil
-	}
-}
-
-// Calendar finds a calendar by href or by name (any case).
-func (s *Store) Calendar(ref string) *CalState {
-	for _, c := range s.Calendars {
-		if c.Href == ref {
-			return c
-		}
-	}
-	for _, c := range s.Calendars {
-		if strings.EqualFold(c.Name, ref) {
-			return c
-		}
-	}
-	return nil
-}
-
-// Events gives the occurrences in [from, to) of the shown calendars (all
+// storeEvents gives the occurrences in [from, to) of the shown calendars (all
 // of them with all), sorted by start.
-func (s *Store) Events(from, to time.Time, local *time.Location, all bool) []Event {
-	return collectEvents(s.Calendars, from, to, all, func(o Object) []vevent {
+func storeEvents(s *Store, from, to time.Time, local *time.Location, all bool) []Event {
+	return collectEvents(s.Collections, from, to, all, func(o Object) []vevent {
 		vs, _ := parseObject(o.Data, local)
 		return vs // one unreadable event must not hide the others
 	})
@@ -167,91 +96,4 @@ func collectEvents(cals []*CalState, from, to time.Time, all bool, parse func(Ob
 		return out[i].Title < out[j].Title
 	})
 	return out
-}
-
-// loadSnapshot reads the cache without taking its lock (it is replaced
-// atomically, so a read never sees half of it), for the window to show
-// while a sync holds the lock.
-func loadSnapshot() (*Store, time.Time, error) {
-	fi, err := os.Stat(storePath())
-	if errors.Is(err, os.ErrNotExist) {
-		return &Store{}, time.Time{}, nil
-	}
-	if err != nil {
-		return nil, time.Time{}, err
-	}
-	data, err := os.ReadFile(storePath())
-	if err != nil {
-		return nil, time.Time{}, err
-	}
-	s := &Store{}
-	if err := json.Unmarshal(data, s); err != nil {
-		return nil, time.Time{}, err
-	}
-	for _, c := range s.Calendars {
-		if c.Objects == nil {
-			c.Objects = map[string]Object{}
-		}
-	}
-	s.upgrade()
-	return s, fi.ModTime(), nil
-}
-
-// Queue records a change: it shows in the cache at once and waits in the
-// outbox until it is sent. Several changes to one event become one.
-func (s *Store) Queue(ch Change) {
-	createdHere := false
-	for i, old := range s.Outbox {
-		if old.Href == ch.Href {
-			ch.ETag = old.ETag // still made on the version the server has
-			createdHere = old.Op == "put" && old.ETag == ""
-			s.Outbox = append(s.Outbox[:i], s.Outbox[i+1:]...)
-			break
-		}
-	}
-	cal := s.Calendar(ch.Calendar)
-	if ch.Op == "put" {
-		if cal != nil {
-			cal.Objects[ch.Href] = Object{Href: ch.Href, ETag: ch.ETag, Data: ch.Data}
-		}
-	} else {
-		if cal != nil {
-			delete(cal.Objects, ch.Href)
-		}
-		if createdHere {
-			return // made and deleted before it ever went out
-		}
-	}
-	s.Outbox = append(s.Outbox, ch)
-}
-
-// dropAccount forgets an account's calendars and its changes.
-func (s *Store) dropAccount(id string) {
-	var keep []*CalState
-	gone := map[string]bool{}
-	for _, c := range s.Calendars {
-		if c.Account == id {
-			gone[c.Href] = true
-			continue
-		}
-		keep = append(keep, c)
-	}
-	s.Calendars = keep
-	var out []Change
-	for _, ch := range s.Outbox {
-		if !gone[ch.Calendar] {
-			out = append(out, ch)
-		}
-	}
-	s.Outbox = out
-	delete(s.Homes, id)
-}
-
-func (s *Store) pending(href string) bool {
-	for _, ch := range s.Outbox {
-		if ch.Href == href {
-			return true
-		}
-	}
-	return false
 }
