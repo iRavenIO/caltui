@@ -11,6 +11,7 @@ import (
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"gitlab.com/koushamad/tuikit/cmdline"
 	"gitlab.com/koushamad/tuikit/ui"
 )
 
@@ -81,7 +82,7 @@ type model struct {
 	form    *eventForm
 	confirm *confirmState
 	search  *searchState
-	cmd     *cmdline
+	cmd     *cmdline.Line
 	output  *outputState
 	dayList *dayListState
 	helpTop int // the first line of the help shown

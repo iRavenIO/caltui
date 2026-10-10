@@ -4,41 +4,18 @@ import (
 	"bufio"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
-	"gitlab.com/koushamad/tuikit/fsx"
+	"gitlab.com/koushamad/tuikit/cmdline"
 )
 
 // The command line, as in vim: ":" and a command. It takes every caltui
 // command (":add Lunch --at mon 1pm") and the window's own (":goto oct 12",
 // ":week", ":q"). edit and delete without an ID mean the selected event.
 // Tab completes, up and down go through the history.
-
-type cmdline struct {
-	text    string
-	cursor  int // in runes
-	history []string
-	hpos    int // len(history) when not browsing
-	hint    string
-
-	menu   []suggestion      // what the word being typed could be
-	from   int               // where the word being typed starts (runes)
-	msel   int               // the chosen suggestion, -1 for none
-	picked map[string]string // event names taken from the menu: their IDs
-}
-
-// suggestion is one line of the menu over the command line.
-type suggestion struct {
-	insert string // what goes into the line
-	label  string // what the menu shows
-	detail string // after it, faint
-	color  string // a ● in this colour first
-	id     string // an event's ID
-}
 
 // windowCommands are the commands only the window has, with their help.
 var windowCommands = [][2]string{
@@ -62,164 +39,26 @@ func historyPath() string { return filepath.Join(dataDir(), "history") }
 
 func (m *model) openCmdline(text string) {
 	if m.cmd == nil {
-		m.cmd = &cmdline{history: loadHistory()}
+		m.cmd = cmdline.New(historyPath())
 	}
-	m.cmd.text, m.cmd.cursor = text, len([]rune(text))
-	m.cmd.hpos = len(m.cmd.history)
-	m.cmd.picked = map[string]string{}
 	m.popup = popCmdline
-	m.refreshMenu()
-}
-
-func loadHistory() []string {
-	f, err := os.Open(historyPath())
-	if err != nil {
-		return nil
-	}
-	defer f.Close()
-	var h []string
-	sc := bufio.NewScanner(f)
-	for sc.Scan() {
-		if l := strings.TrimSpace(sc.Text()); l != "" {
-			h = append(h, l)
-		}
-	}
-	return h[max(0, len(h)-500):]
-}
-
-func (c *cmdline) remember(line string) {
-	if n := len(c.history); n > 0 && c.history[n-1] == line {
-		return
-	}
-	c.history = append(c.history, line)
-	_ = fsx.WriteFileAtomic(historyPath(), []byte(strings.Join(c.history[max(0, len(c.history)-500):], "\n")+"\n"), 0o600)
+	m.cmd.Open(text, m)
 }
 
 func (m *model) cmdlineKey(k tea.KeyMsg) tea.Cmd {
-	c := m.cmd
-	r := []rune(c.text)
-	browsing := c.text == "" || c.hpos < len(c.history)
-	switch k.String() {
-	case "esc", "ctrl+c":
-		if c.msel >= 0 {
-			c.msel = -1
-			return nil
-		}
+	switch res, line := m.cmd.Key(k, m); res {
+	case cmdline.Run:
 		m.popup = popNone
-		return nil
-	case "enter":
-		if c.msel >= 0 && c.msel < len(c.menu) {
-			m.accept(c.menu[c.msel])
-			return nil
-		}
-		line := strings.TrimSpace(c.text)
-		m.popup = popNone
-		if line == "" {
-			return nil
-		}
-		c.remember(line)
 		return m.execute(line)
-	case "tab", "ctrl+n":
-		if len(c.menu) == 1 {
-			m.accept(c.menu[0])
-		} else if len(c.menu) > 1 {
-			c.msel = (c.msel + 1) % len(c.menu)
-		}
-		return nil
-	case "shift+tab", "ctrl+p":
-		if len(c.menu) > 0 {
-			c.msel = (c.msel - 1 + len(c.menu)) % len(c.menu)
-		}
-		return nil
-	case "down":
-		if !browsing && len(c.menu) > 0 {
-			c.msel = (c.msel + 1) % len(c.menu)
-			return nil
-		}
-		if c.hpos < len(c.history) {
-			c.hpos++
-			c.text = ""
-			if c.hpos < len(c.history) {
-				c.text = c.history[c.hpos]
-			}
-			c.cursor = len([]rune(c.text))
-		}
-	case "up":
-		if !browsing && len(c.menu) > 0 {
-			c.msel = (c.msel - 1 + len(c.menu)) % len(c.menu)
-			return nil
-		}
-		if c.hpos > 0 {
-			c.hpos--
-			c.text = c.history[c.hpos]
-			c.cursor = len([]rune(c.text))
-		}
-	case "backspace", "ctrl+h":
-		if c.cursor > 0 {
-			c.text = string(append(r[:c.cursor-1], r[c.cursor:]...))
-			c.cursor--
-		} else if len(r) == 0 {
-			m.popup = popNone // as in vim, backspace on an empty line leaves
-			return nil
-		}
-	case "delete", "ctrl+d":
-		if c.cursor < len(r) {
-			c.text = string(append(r[:c.cursor], r[c.cursor+1:]...))
-		}
-	case "left", "ctrl+b":
-		c.cursor = max(0, c.cursor-1)
-	case "right", "ctrl+f":
-		c.cursor = min(len(r), c.cursor+1)
-	case "home", "ctrl+a":
-		c.cursor = 0
-	case "end", "ctrl+e":
-		c.cursor = len(r)
-	case "ctrl+u":
-		c.text, c.cursor = string(r[c.cursor:]), 0
-	case "ctrl+w":
-		i := c.cursor
-		for i > 0 && r[i-1] == ' ' {
-			i--
-		}
-		for i > 0 && r[i-1] != ' ' {
-			i--
-		}
-		c.text, c.cursor = string(append(r[:i], r[c.cursor:]...)), i
-	default:
-		if k.Type != tea.KeyRunes && k.Type != tea.KeySpace {
-			return nil
-		}
-		ins := k.Runes
-		if k.Type == tea.KeySpace {
-			ins = []rune{' '}
-		}
-		c.text = string(r[:c.cursor]) + string(ins) + string(r[c.cursor:])
-		c.cursor += len(ins)
-		c.hpos = len(c.history)
+	case cmdline.Closed:
+		m.popup = popNone
 	}
-	m.refreshMenu()
 	return nil
 }
 
-// accept puts a suggestion into the line in place of the word typed.
-func (m *model) accept(sg suggestion) {
-	c := m.cmd
-	r := []rune(c.text)
-	rest := strings.TrimLeft(string(r[c.cursor:]), " ")
-	c.text = string(r[:c.from]) + sg.insert + " " + rest
-	c.cursor = c.from + len([]rune(sg.insert)) + 1
-	if sg.id != "" {
-		c.picked[strings.Trim(sg.insert, `"`)] = sg.id
-	}
-	m.refreshMenu()
-}
-
-func (m *model) refreshMenu() {
-	c := m.cmd
-	c.menu, c.from = m.suggest()
-	c.msel = -1
-	c.hint = m.cmdHint(c.text)
-}
+// Suggest and Hint are caltui's side of the command line (cmdline.Provider).
+func (m *model) Suggest(*cmdline.Line) ([]cmdline.Suggestion, int) { return m.suggest() }
+func (m *model) Hint(text string) string                           { return m.cmdHint(text) }
 
 // allCommandNames is every command the line takes, for completion.
 func allCommandNames() []string {
@@ -249,26 +88,26 @@ var eventCommands = map[string]bool{"edit": true, "e": true, "delete": true, "de
 
 // suggest works out what the word at the cursor could be, and where that
 // word starts.
-func (m *model) suggest() ([]suggestion, int) {
+func (m *model) suggest() ([]cmdline.Suggestion, int) {
 	c := m.cmd
-	before := string([]rune(c.text)[:c.cursor])
+	before := string([]rune(c.Text)[:c.Cursor])
 	fields := strings.Fields(before)
 	typing := !strings.HasSuffix(before, " ") && len(fields) > 0
 	word := ""
 	if typing {
 		word = fields[len(fields)-1]
 	}
-	from := c.cursor - len([]rune(word))
+	from := c.Cursor - len([]rune(word))
 	prev := ""
 	if n := len(fields); typing && n >= 2 {
 		prev = fields[n-2]
 	} else if !typing && n > 0 {
 		prev = fields[n-1]
 	}
-	match := func(opts []suggestion, q string) []suggestion {
-		var out []suggestion
+	match := func(opts []cmdline.Suggestion, q string) []cmdline.Suggestion {
+		var out []cmdline.Suggestion
 		for _, o := range opts {
-			if strings.HasPrefix(strings.ToLower(o.insert), strings.ToLower(q)) {
+			if strings.HasPrefix(strings.ToLower(o.Insert), strings.ToLower(q)) {
 				out = append(out, o)
 			}
 		}
@@ -277,9 +116,9 @@ func (m *model) suggest() ([]suggestion, int) {
 
 	// The command itself.
 	if len(fields) == 0 || len(fields) == 1 && typing {
-		var opts []suggestion
+		var opts []cmdline.Suggestion
 		for _, n := range allCommandNames() {
-			opts = append(opts, suggestion{insert: n, label: n, detail: commandSummary(n)})
+			opts = append(opts, cmdline.Suggestion{Insert: n, Label: n, Detail: commandSummary(n)})
 		}
 		return match(opts, word), from
 	}
@@ -290,22 +129,22 @@ func (m *model) suggest() ([]suggestion, int) {
 	case "--cal":
 		return match(m.calendarSuggestions(), word), from
 	case "--repeat":
-		var opts []suggestion
+		var opts []cmdline.Suggestion
 		for _, v := range []string{"none", "daily", "weekly", "monthly", "yearly"} {
-			opts = append(opts, suggestion{insert: v, label: v})
+			opts = append(opts, cmdline.Suggestion{Insert: v, Label: v})
 		}
 		return match(opts, word), from
 	case "--alert":
-		var opts []suggestion
+		var opts []cmdline.Suggestion
 		for _, v := range []string{"none", "0m", "5m", "10m", "15m", "30m", "1h", "2h", "1d"} {
-			opts = append(opts, suggestion{insert: v, label: v})
+			opts = append(opts, cmdline.Suggestion{Insert: v, Label: v})
 		}
 		return match(opts, word), from
 	}
 	if strings.HasPrefix(word, "-") || !typing && strings.HasSuffix(before, " -") {
-		var opts []suggestion
+		var opts []cmdline.Suggestion
 		for _, f := range commandFlags[name] {
-			opts = append(opts, suggestion{insert: f[0], label: f[0], detail: f[1]})
+			opts = append(opts, cmdline.Suggestion{Insert: f[0], Label: f[0], Detail: f[1]})
 		}
 		return match(opts, word), from
 	}
@@ -322,7 +161,7 @@ func (m *model) suggest() ([]suggestion, int) {
 		rem := lead[len(fields[0]):]
 		start := len([]rune(before)) - len([]rune(lead)) + len([]rune(fields[0])) + len(rem) - len(strings.TrimLeft(rem, " "))
 		q := strings.Trim(strings.TrimSpace(string([]rune(before)[start:])), `"`)
-		if _, taken := c.picked[q]; taken && strings.HasSuffix(before, " ") {
+		if _, taken := c.Picked[q]; taken && strings.HasSuffix(before, " ") {
 			return nil, start // a whole name: options come next
 		}
 		return m.eventSuggestions(q), start
@@ -330,23 +169,23 @@ func (m *model) suggest() ([]suggestion, int) {
 		start := len([]rune(fields[0])) + 1
 		return match(m.calendarSuggestions(), strings.TrimSpace(string([]rune(before)[min(start, len([]rune(before))):]))), start
 	case name == "set" && len(fields) <= 2:
-		var opts []suggestion
+		var opts []cmdline.Suggestion
 		for _, k := range sortedKeys(configKeys) {
-			opts = append(opts, suggestion{insert: k, label: k, detail: configKeys[k]})
+			opts = append(opts, cmdline.Suggestion{Insert: k, Label: k, Detail: configKeys[k]})
 		}
 		return match(opts, word), from
 	case name == "help" && len(fields) <= 2:
-		var opts []suggestion
+		var opts []cmdline.Suggestion
 		for _, n := range allCommandNames() {
-			opts = append(opts, suggestion{insert: n, label: n, detail: commandSummary(n)})
+			opts = append(opts, cmdline.Suggestion{Insert: n, Label: n, Detail: commandSummary(n)})
 		}
 		return match(opts, word), from
 	}
 	return nil, from
 }
 
-func (m *model) calendarSuggestions() []suggestion {
-	var out []suggestion
+func (m *model) calendarSuggestions() []cmdline.Suggestion {
+	var out []cmdline.Suggestion
 	if m.store == nil {
 		return nil
 	}
@@ -355,7 +194,7 @@ func (m *model) calendarSuggestions() []suggestion {
 		if strings.Contains(ins, " ") {
 			ins = `"` + ins + `"`
 		}
-		out = append(out, suggestion{insert: ins, label: c.Name, color: m.calColor(c.Href)})
+		out = append(out, cmdline.Suggestion{Insert: ins, Label: c.Name, Color: m.calColor(c.Href)})
 	}
 	return out
 }
@@ -363,7 +202,7 @@ func (m *model) calendarSuggestions() []suggestion {
 // eventSuggestions are the events whose title contains q: each once, at
 // its time on or after the selected day (else its last), the selected
 // day's first, then the soonest.
-func (m *model) eventSuggestions(q string) []suggestion {
+func (m *model) eventSuggestions(q string) []cmdline.Suggestion {
 	if m.store == nil {
 		return nil
 	}
@@ -398,7 +237,7 @@ func (m *model) eventSuggestions(q string) []suggestion {
 		}
 		return evs[i].Start.After(evs[j].Start)
 	})
-	var out []suggestion
+	var out []cmdline.Suggestion
 	for _, e := range evs {
 		ins := e.Title
 		if strings.ContainsAny(ins, ` "'`) {
@@ -411,7 +250,7 @@ func (m *model) eventSuggestions(q string) []suggestion {
 		if e.Repeats {
 			when += " ↻"
 		}
-		out = append(out, suggestion{insert: ins, label: e.Title, detail: when, color: m.calColor(e.Calendar), id: e.ID})
+		out = append(out, cmdline.Suggestion{Insert: ins, Label: e.Title, Detail: when, Color: m.calColor(e.Calendar), ID: e.ID})
 	}
 	return out
 }
@@ -475,51 +314,9 @@ func (m *model) cmdHint(text string) string {
 	return ""
 }
 
-// splitArgs splits a command line like a shell: spaces separate, quotes
-// ("..." or '...') keep spaces, a backslash escapes.
-func splitArgs(s string) ([]string, error) {
-	var out []string
-	var cur strings.Builder
-	quote, has, esc := rune(0), false, false
-	for _, r := range s {
-		switch {
-		case esc:
-			cur.WriteRune(r)
-			esc = false
-		case r == '\\' && quote != '\'':
-			esc = true
-			has = true
-		case quote != 0:
-			if r == quote {
-				quote = 0
-			} else {
-				cur.WriteRune(r)
-			}
-		case r == '"' || r == '\'':
-			quote, has = r, true
-		case r == ' ' || r == '\t':
-			if has {
-				out = append(out, cur.String())
-				cur.Reset()
-				has = false
-			}
-		default:
-			cur.WriteRune(r)
-			has = true
-		}
-	}
-	if quote != 0 {
-		return nil, errors.New("a quote is not closed")
-	}
-	if has {
-		out = append(out, cur.String())
-	}
-	return out, nil
-}
-
 // execute runs one command line.
 func (m *model) execute(line string) tea.Cmd {
-	args, err := splitArgs(line)
+	args, err := cmdline.SplitArgs(line)
 	if err != nil {
 		m.setStatus(err.Error(), true)
 		return nil
@@ -715,7 +512,7 @@ type outputState struct {
 // resolveRef finds the event a command names: one taken from the menu, an
 // ID, or a title (the time on or after the selected day).
 func (m *model) resolveRef(ref string) (Event, error) {
-	if id, ok := m.cmd.picked[ref]; ok {
+	if id, ok := m.cmd.Picked[ref]; ok {
 		ref = id
 	}
 	if m.store == nil {

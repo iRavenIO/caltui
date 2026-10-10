@@ -958,77 +958,8 @@ func (m *model) drawDayList(cv *ui.Canvas) {
 	cv.Text(x, y+len(st.events)+3-1, "↑↓ choose  enter open  e edit  x delete  n new", ui.Style{Faint: true, BG: bg}, iw)
 }
 
-// drawCmdline is vim's command line: ":" and the text on the last row,
-// what the command takes above it, and above that the suggestions for the
-// word being typed.
-func (m *model) drawCmdline(cv *ui.Canvas) {
-	c := m.cmd
-	y := m.h - 1
-	bg := m.popBg()
-	cv.Fill(0, y, m.w, 1, ui.Style{})
-	hint := c.hint
-	if hint == "" && c.text == "" {
-		hint = m.cmdHint("")
-	}
-	top := y
-	if hint != "" {
-		top--
-		cv.Fill(0, top, m.w, 1, ui.Style{BG: bg})
-		cv.Text(1, top, hint, ui.Style{Faint: true, BG: bg}, m.w-2)
-	}
-	if n := len(c.menu); n > 0 {
-		rows := min(n, 8, max(1, top-3))
-		first := 0
-		if c.msel >= rows {
-			first = c.msel - rows + 1
-		}
-		mw := 0
-		for _, sg := range c.menu {
-			w := runewidth.StringWidth(sg.label) + 2
-			if sg.color != "" {
-				w += 2
-			}
-			if sg.detail != "" {
-				w += runewidth.StringWidth(sg.detail) + 3
-			}
-			mw = max(mw, w)
-		}
-		mw = min(max(mw, 24), m.w-2)
-		mx := min(1+c.from, m.w-mw)
-		for k := 0; k < rows; k++ {
-			idx := first + k
-			sg := c.menu[idx]
-			ly := top - rows + k
-			st := ui.Style{BG: bg}
-			if idx == c.msel {
-				st = ui.Style{BG: m.selBg(), Bold: true}
-			}
-			cv.Fill(mx, ly, mw, 1, st)
-			x := mx + 1
-			if sg.color != "" {
-				cv.Set(x, ly, '●', ui.Style{FG: sg.color, BG: st.BG})
-				x += 2
-			}
-			n := cv.Text(x, ly, sg.label, st, mw-(x-mx)-1)
-			if sg.detail != "" {
-				cv.Text(x+n+2, ly, sg.detail, ui.Style{Faint: true, BG: st.BG}, mw-(x-mx)-n-3)
-			}
-		}
-		if n > rows {
-			cv.TextRight(mx, top-rows-1, mw, fmt.Sprintf(" %d of %d ", min(n, first+rows), n), ui.Style{Faint: true, BG: bg})
-		}
-	}
-	cv.Set(0, y, ':', ui.Style{Bold: true})
-	r := []rune(c.text)
-	start := max(0, c.cursor-(m.w-3))
-	cv.Text(1, y, string(r[start:]), ui.Style{}, m.w-2)
-	cx := 1 + runewidth.StringWidth(string(r[start:c.cursor]))
-	ch := ' '
-	if c.cursor < len(r) {
-		ch = r[c.cursor]
-	}
-	cv.Set(min(cx, m.w-1), y, ch, ui.Style{BG: "#C7C7CC", FG: "#000000"})
-}
+// drawCmdline is the shared command line at the bottom.
+func (m *model) drawCmdline(cv *ui.Canvas) { m.cmd.Draw(cv, m.popBg(), m.selBg()) }
 
 func (m *model) drawSearch(cv *ui.Canvas) {
 	st := m.search

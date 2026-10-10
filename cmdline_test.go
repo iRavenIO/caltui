@@ -7,6 +7,7 @@ import (
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"gitlab.com/koushamad/tuikit/cmdline"
 )
 
 func TestSplitArgs(t *testing.T) {
@@ -16,12 +17,12 @@ func TestSplitArgs(t *testing.T) {
 		`edit --title Tea\ time`:            {"edit", "--title", "Tea time"},
 		`  goto   oct  12 `:                 {"goto", "oct", "12"},
 	} {
-		got, err := splitArgs(in)
+		got, err := cmdline.SplitArgs(in)
 		if err != nil || !reflect.DeepEqual(got, want) {
 			t.Errorf("%q: %q %v", in, got, err)
 		}
 	}
-	if _, err := splitArgs(`add "open`); err == nil {
+	if _, err := cmdline.SplitArgs(`add "open`); err == nil {
 		t.Error("an open quote must be an error")
 	}
 }
@@ -51,8 +52,8 @@ func TestCommandLine(t *testing.T) {
 		t.Fatal(":month")
 	}
 	key(m, "g")
-	if m.popup != popCmdline || m.cmd.text != "goto " {
-		t.Fatalf("g should open :goto, got %q", m.cmd.text)
+	if m.popup != popCmdline || m.cmd.Text != "goto " {
+		t.Fatalf("g should open :goto, got %q", m.cmd.Text)
 	}
 	key(m, "t", "o", "d", "a", "y", "enter") // :goto today
 	if !m.day.Equal(time.Date(2026, 10, 10, 0, 0, 0, 0, ams)) {
@@ -132,8 +133,8 @@ func TestCommandLine(t *testing.T) {
 
 	// History: up brings the last line back.
 	key(m, ":", "up")
-	if m.cmd.text != "frobnicate" {
-		t.Fatalf("history: %q", m.cmd.text)
+	if m.cmd.Text != "frobnicate" {
+		t.Fatalf("history: %q", m.cmd.Text)
 	}
 	key(m, "esc")
 
@@ -148,8 +149,8 @@ func TestCommandLine(t *testing.T) {
 
 func menuLabels(m *model) []string {
 	var out []string
-	for _, sg := range m.cmd.menu {
-		out = append(out, sg.label)
+	for _, sg := range m.cmd.Menu {
+		out = append(out, sg.Label)
 	}
 	return out
 }
@@ -157,12 +158,12 @@ func menuLabels(m *model) []string {
 func TestCommandLineCompletion(t *testing.T) {
 	m, _ := uiFixture(t, 140, 44)
 	key(m, ":", "a", "g", "tab")
-	if m.cmd.text != "agenda " {
-		t.Fatalf("one match is taken at once: %q", m.cmd.text)
+	if m.cmd.Text != "agenda " {
+		t.Fatalf("one match is taken at once: %q", m.cmd.Text)
 	}
 	key(m, "ctrl+u", "h", "i", "d", "e", " ", "W", "tab")
-	if m.cmd.text != "hide Work " {
-		t.Fatalf("calendar completion: %q", m.cmd.text)
+	if m.cmd.Text != "hide Work " {
+		t.Fatalf("calendar completion: %q", m.cmd.Text)
 	}
 	key(m, "ctrl+u", "d")
 	labels := strings.Join(menuLabels(m), " ")
@@ -193,8 +194,8 @@ func TestEditEventByName(t *testing.T) {
 		}
 	}
 	key(m, "tab", "enter")
-	if !strings.HasPrefix(m.cmd.text, "edit ") || strings.HasPrefix(m.cmd.text, "edit  ") {
-		t.Fatalf("taken with nothing typed: %q", m.cmd.text)
+	if !strings.HasPrefix(m.cmd.Text, "edit ") || strings.HasPrefix(m.cmd.Text, "edit  ") {
+		t.Fatalf("taken with nothing typed: %q", m.cmd.Text)
 	}
 	if l := strings.Join(menuLabels(m), " "); l != "" {
 		t.Fatalf("after a name the menu waits for an option: %q", l)
@@ -215,8 +216,8 @@ func TestEditEventByName(t *testing.T) {
 		t.Fatalf("narrowed: %v", l)
 	}
 	key(m, "down", "enter")
-	if m.cmd.text != `edit "Learning Dutch" ` || m.cmd.cursor != len([]rune(m.cmd.text)) {
-		t.Fatalf("the name goes in, not an ID: %q", m.cmd.text)
+	if m.cmd.Text != `edit "Learning Dutch" ` || m.cmd.Cursor != len([]rune(m.cmd.Text)) {
+		t.Fatalf("the name goes in, not an ID: %q", m.cmd.Text)
 	}
 	for _, r := range "--at 21:00" {
 		key(m, string(r))
