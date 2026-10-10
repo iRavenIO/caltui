@@ -62,23 +62,30 @@ func dispatch(cmd string, args []string) error {
 		if err != nil {
 			return err
 		}
-		return login(context.Background(), loginIO{
-			in: bufio.NewReader(os.Stdin), out: os.Stdout, server: iCloudURL, keychain: true,
-			secret: func() (string, error) {
-				if !term.IsTerminal(int(os.Stdin.Fd())) {
-					line, err := bufio.NewReader(os.Stdin).ReadString('\n')
-					if line == "" {
-						return "", err
-					}
-					return line, nil
-				}
-				pw, err := readSecret(os.Stdin, os.Stdout)
-				if err == nil {
-					fmt.Printf("(%d characters)\n", len([]rune(cleanPassword(pw))))
+		lio := loginIO{in: bufio.NewReader(os.Stdin), out: os.Stdout, server: iCloudURL, keychain: true}
+		if term.IsTerminal(int(os.Stdin.Fd())) {
+			lio.open = openURL
+			if canReadClipboard() {
+				lio.clipboard = readClipboard
+			}
+			lio.secret = func(watch func() (string, bool)) (string, error) {
+				pw, err := readSecret(os.Stdin, os.Stdout, watch)
+				if err == nil && pw != "" {
+					fmt.Printf("   (%d characters)\n", len([]rune(cleanPassword(pw))))
 				}
 				return pw, err
-			},
-		}, cfg)
+			}
+		} else {
+			// Piped in (scripts): the Apple ID line, then the password line.
+			lio.secret = func(func() (string, bool)) (string, error) {
+				line, err := lio.in.ReadString('\n')
+				if line == "" {
+					return "", err
+				}
+				return line, nil
+			}
+		}
+		return login(context.Background(), lio, cfg)
 	case "logout":
 		cfg, err := loadConfig()
 		if err != nil {

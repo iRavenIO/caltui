@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/zalando/go-keyring"
 )
@@ -25,7 +26,7 @@ func runLogin(t *testing.T, f *fakeICloud, input, pass string, keychain bool) (s
 	var out strings.Builder
 	err := login(context.Background(), loginIO{
 		in: bufio.NewReader(strings.NewReader(input)), out: &out,
-		secret: func() (string, error) { return pass, nil },
+		secret: func(func() (string, bool)) (string, error) { return pass, nil },
 		server: f.front.URL, keychain: keychain,
 	}, cfg)
 	return out.String(), err
@@ -34,7 +35,7 @@ func runLogin(t *testing.T, f *fakeICloud, input, pass string, keychain bool) (s
 func TestLoginKeychain(t *testing.T) {
 	isolateConfig(t)
 	f := newFakeICloud(t)
-	if _, err := runLogin(t, f, f.user+"\n", "wrong", true); !errors.Is(err, ErrAuth) {
+	if _, err := runLogin(t, f, f.user+"\ny\ny\ny\n", "wrong", true); !errors.Is(err, ErrAuth) {
 		t.Fatalf("a wrong password must fail: %v", err)
 	}
 	if _, err := os.Stat(configPath()); err == nil {
@@ -168,7 +169,7 @@ func TestEditSecret(t *testing.T) {
 		"pässwörd\x7f\r":                          "pässwör",
 	} {
 		var out strings.Builder
-		got, err := editSecret(strings.NewReader(in), &out)
+		got, err := editSecret(strings.NewReader(in), &out, nil)
 		if err != nil || got != want {
 			t.Errorf("%q: %q %v", in, got, err)
 		}
@@ -177,11 +178,60 @@ func TestEditSecret(t *testing.T) {
 		}
 	}
 	var out strings.Builder
-	got, _ := editSecret(strings.NewReader("ab\r"), &out)
+	got, _ := editSecret(strings.NewReader("ab\r"), &out, nil)
 	if got != "ab" || out.String() != "••\r\n" {
 		t.Errorf("marks: %q", out.String())
 	}
-	if _, err := editSecret(strings.NewReader("ab\x03"), &out); err == nil {
+	if _, err := editSecret(strings.NewReader("ab\x03"), &out, nil); err == nil {
 		t.Error("ctrl-c must cancel")
+	}
+}
+
+func TestLoginGuided(t *testing.T) {
+	isolateConfig(t)
+	f := newFakeICloud(t)
+	cfg, _ := loadConfig()
+	var out strings.Builder
+	opened := ""
+	// The clipboard holds text that is no password, then an old password
+	// iCloud refuses (taken once, never again), then the new one.
+	reads := 0
+	err := login(context.Background(), loginIO{
+		in: bufio.NewReader(strings.NewReader(f.user + "\n")), out: &out, server: f.front.URL, keychain: true,
+		open: func(u string) bool { opened = u; return true },
+		clipboard: func() (string, bool) {
+			reads++
+			switch {
+			case reads == 1:
+				return "some text\n", true
+			case reads < 4:
+				return "zzzz-zzzz-zzzz-zzzz\n", true
+			}
+			return f.pass + "\n", true
+		},
+		secret: func(watch func() (string, bool)) (string, error) {
+			for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+				if pw, ok := watch(); ok {
+					return pw, nil
+				}
+			}
+			return "", errors.New("the clipboard was never taken")
+		},
+	}, cfg)
+	if err != nil {
+		t.Fatalf("guided login: %v\n%s", err, out.String())
+	}
+	if opened != appleSecurityPage || !strings.Contains(out.String(), "iCloud refused it") ||
+		!strings.Contains(out.String(), "Logged in as "+f.user) || strings.Contains(out.String(), f.pass) {
+		t.Fatalf("opened %q:\n%s", opened, out.String())
+	}
+}
+
+func TestLoginRefusesToSendANormalPassword(t *testing.T) {
+	isolateConfig(t)
+	f := newFakeICloud(t)
+	out, err := runLogin(t, f, f.user+"\nn\nn\nn\n", "MyApple1D", true)
+	if err == nil || strings.Contains(out, "Checking with iCloud") || !strings.Contains(out, "lock your Apple ID") {
+		t.Fatalf("a normal password must not be sent without a yes: %v\n%s", err, out)
 	}
 }
