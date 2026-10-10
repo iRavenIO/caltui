@@ -505,8 +505,8 @@ func (a *app) cmdEdit(args []string) error {
 	if err != nil {
 		return err
 	}
-	if len(words) != 1 {
-		return errors.New("edit takes one event ID (from --json or the listings); see caltui edit --help")
+	if len(words) == 0 {
+		return errors.New("which event? its title or ID; see caltui edit --help")
 	}
 	set := map[string]bool{}
 	fs.Visit(func(f *flag.Flag) { set[f.Name] = true })
@@ -526,9 +526,9 @@ func (a *app) cmdEdit(args []string) error {
 	}
 	defer s.Close()
 	now := a.now()
-	e, ok := findEvent(s, words[0], now)
-	if !ok {
-		return fmt.Errorf("no event %s", words[0])
+	e, err := findEventRef(s, strings.Join(words, " "), now)
+	if err != nil {
+		return err
 	}
 	onlyThis := e.Repeats && !*all
 	if onlyThis && (set["repeat"] || set["cal"]) {
@@ -698,17 +698,17 @@ func (a *app) cmdDelete(args []string) error {
 	if err != nil {
 		return err
 	}
-	if len(words) != 1 {
-		return errors.New("delete takes one event ID (from --json or the listings)")
+	if len(words) == 0 {
+		return errors.New("which event? its title or ID: caltui delete \"Lunch with Ali\"")
 	}
 	s, err := a.store(time.Minute)
 	if err != nil {
 		return err
 	}
 	defer s.Close()
-	e, ok := findEvent(s, words[0], a.now())
-	if !ok {
-		return fmt.Errorf("no event %s", words[0])
+	e, err := findEventRef(s, strings.Join(words, " "), a.now())
+	if err != nil {
+		return err
 	}
 	what := fmt.Sprintf("%q on %s", e.Title, a.when(e))
 	if e.Repeats {
@@ -742,6 +742,12 @@ func (a *app) cmdDelete(args []string) error {
 		fmt.Fprintf(a.out, "Deleted %s.\n", what)
 	}
 	return nil
+}
+
+// findEventRef finds an event by ID or title, a year back and two ahead;
+// of a repeating one the next occurrence from today.
+func findEventRef(s *Store, ref string, now time.Time) (Event, error) {
+	return resolveEvent(s.Events(now.AddDate(-1, 0, 0), now.AddDate(2, 0, 0), now.Location(), true), ref, startOfDay(now))
 }
 
 // findEvent finds an occurrence by its ID, a year back and two ahead.
@@ -952,7 +958,10 @@ The title is the words that are not options, so quotes are not needed:
 
   caltui add Lunch with Ali --at "mon 1pm" --where "Cafe Loetje"
   caltui add Holiday --at "dec 24" --for "3 days" --cal Family`,
-	"edit": `caltui edit ID [options]
+	"edit": `caltui edit EVENT [options]
+
+EVENT is its title (or part of it) or its ID; of a repeating event, the
+next time it happens. Quotes are not needed: caltui edit Lunch --at 2pm.
 
 Changes only what is given; everything else stays as it is.
 
@@ -972,12 +981,13 @@ Changes only what is given; everything else stays as it is.
                      it, only this one
   --json             print the event as JSON
 
-  caltui edit 810c2fdfc854 --at "tomorrow 11:00"
-  caltui edit 810c2fdfc854 --title "Dutch class" --all`,
-	"delete": `caltui delete ID [--all] [--yes]
+  caltui edit Dentist --at "tomorrow 11:00"
+  caltui edit Learning Dutch --title "Dutch class" --all`,
+	"delete": `caltui delete EVENT [--all] [--yes]
 
-Deletes an event (it asks first; --yes does not). Of a repeating event
-only this occurrence, unless --all.`,
+Deletes an event, named by its title (or part of it) or ID (it asks
+first; --yes does not). Of a repeating event only its next time, unless
+--all.`,
 	"calendars": `caltui calendars [--json]
 
 The calendars, with their colour, and which are hidden in the window.`,

@@ -127,13 +127,20 @@ Keys (Calendar's own where they fit, vim keys as well):
 Everything can be done from the keyboard. In the month view, enter on a
 day lists its events, so each one can be opened, edited or deleted.
 
-The command line works as in vim: `:` and a command, tab completes (names,
-calendars, settings), up and down go through the history (kept in
-`~/.local/share/caltui/history`). It takes every terminal command
+The command line works as in vim: `:` and a command. A menu above it
+offers what fits the word being typed, filtered as you type: commands,
+options with what they do, calendars, settings and, after `:edit`,
+`:delete` and `:open`, the events themselves by name, with their day,
+time and colour. Tab or up and down choose, enter takes; a chosen event
+goes in by its name, never an ID, and caltui keeps which occurrence it
+was. Events can also be named by hand, whole or in part, without quotes
+(`:edit dentist --at 15:00`); two different events of that name are
+listed so a better name can be given. Up and down on an empty line go
+through the history (kept in `~/.local/share/caltui/history`). It takes every terminal command
 (`:add Lunch --at "mon 1pm"`, `:agenda --days 3`) and the window's own:
 `:goto WHEN`, `:today`, `:day` `:week` `:month` `:year`, `:new [TITLE]`,
 `:hide NAME`, `:unhide NAME`, `:set KEY VALUE`, `:help [COMMAND]`, `:q`.
-`:edit` and `:delete` without an ID act on the selected event; deleting
+`:edit` and `:delete` without a name act on the selected event; deleting
 asks first, as `x` does. What a command prints is shown in a box.
 
 Colours come from the calendars themselves (truecolor, with the nearest
@@ -150,10 +157,10 @@ caltui show WHEN [--json]       one day ("tomorrow", "2026-10-12")
 caltui search TEXT [--json]
 caltui add TITLE --at WHEN [--for 1h | --until WHEN] [--all-day]
            [--cal NAME] [--where TEXT] [--alert 15m] [--notes TEXT]
-caltui edit ID [--title T] [--at WHEN] [--for 1h | --until WHEN] [--all-day | --timed]
+caltui edit EVENT [--title T] [--at WHEN] [--for 1h | --until WHEN] [--all-day | --timed]
             [--cal NAME] [--where TEXT] [--alert 15m|none] [--notes TEXT]
             [--repeat EVERY|none] [--all]
-caltui delete ID [--all]        (asks unless --yes)
+caltui delete EVENT [--all]     (asks unless --yes; EVENT is a title or an ID)
 caltui help [COMMAND]           every command, or one (also COMMAND --help)
 caltui calendars [--json]
 caltui sync

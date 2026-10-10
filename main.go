@@ -28,10 +28,10 @@ const usage = `caltui: Apple Calendar in the terminal, synced with iCloud
   caltui add TITLE --at WHEN [--for 1h | --until WHEN] [--all-day]
              [--cal NAME] [--where TEXT] [--alert 15m|none] [--notes TEXT]
              [--repeat daily|weekly|monthly|yearly] [--json]
-  caltui edit ID [--title T] [--at WHEN] [--for 1h | --until WHEN] [--all-day]
+  caltui edit EVENT [--title T] [--at WHEN] [--for 1h | --until WHEN] [--all-day]
              [--cal NAME] [--where TEXT] [--alert 15m|none] [--notes TEXT]
              [--repeat EVERY|none] [--all] [--json]
-  caltui delete ID [--all] [--yes]
+  caltui delete EVENT [--all] [--yes]
   caltui calendars [--json]
   caltui sync
   caltui next [--json]            the next event, for a status bar

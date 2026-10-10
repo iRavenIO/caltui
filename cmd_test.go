@@ -242,3 +242,25 @@ func TestCommandHelp(t *testing.T) {
 		}
 	}
 }
+
+func TestEditAndDeleteByName(t *testing.T) {
+	ta := newTestApp(t)
+	ta.must("add", "Dentist", "--at", "mon 14:00")
+	ta.must("add", "Lunch with Ali", "--at", "tue 13:00")
+	ta.must("add", "Lunch with Sara", "--at", "wed 13:00")
+	ta.must("edit", "dentist", "--at", "15:00")
+	if ev := ta.events("show", "monday"); ev[0].Start.Hour() != 15 {
+		t.Fatalf("edit by name: %+v", ev)
+	}
+	if _, err := ta.cmd("edit", "lunch", "--at", "12:00"); err == nil || !strings.Contains(err.Error(), "matches 2 events") {
+		t.Fatalf("two events of that name must be named better: %v", err)
+	}
+	ta.must("edit", "Lunch", "with", "Sara", "--at", "12:00")
+	if ev := ta.events("show", "wed"); ev[0].Start.Hour() != 12 {
+		t.Fatalf("a name in plain words: %+v", ev)
+	}
+	ta.must("delete", "Lunch with Ali", "--yes")
+	if ev := ta.events("show", "tue"); len(ev) != 0 {
+		t.Fatalf("delete by name: %+v", ev)
+	}
+}

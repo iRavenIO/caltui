@@ -843,10 +843,11 @@ func helpLines() [][2]string {
 		{"?", "this help"},
 		{"q", "quit"},
 		{"", ""},
-		{"#", "Commands (: as in vim; tab completes, ↑↓ history)"},
+		{"#", "Commands (: as in vim; a menu offers what fits: tab or ↑↓ choose, enter takes)"},
 		{":add TITLE --at WHEN", "add an event (--for --until --cal --where --alert --repeat)"},
-		{":edit [ID] OPTIONS", "change the selected event: :edit --at fri, :edit --title X"},
-		{":delete [ID] [--all]", "delete the selected event"},
+		{":edit [EVENT] OPTIONS", "change an event, by name (the menu lists them) or the selected one"},
+		{":delete [EVENT] [--all]", "delete an event, by name or the selected one"},
+		{":open EVENT", "go to an event and open it"},
 		{":goto WHEN", "go to a day (also :today, :day, :week, :month, :year)"},
 		{":new [TITLE]", "the form for a new event"},
 		{":search TEXT", "search"},
@@ -936,32 +937,75 @@ func (m *model) drawDayList(cv *canvas) {
 }
 
 // drawCmdline is vim's command line: ":" and the text on the last row,
-// with what the command takes above it.
+// what the command takes above it, and above that the suggestions for the
+// word being typed.
 func (m *model) drawCmdline(cv *canvas) {
 	c := m.cmd
 	y := m.h - 1
+	bg := m.popBg()
 	cv.fill(0, y, m.w, 1, style{})
-	if c.hint != "" || c.text == "" {
-		hint := c.hint
-		if hint == "" {
-			hint = m.cmdHint("")
+	hint := c.hint
+	if hint == "" && c.text == "" {
+		hint = m.cmdHint("")
+	}
+	top := y
+	if hint != "" {
+		top--
+		cv.fill(0, top, m.w, 1, style{bg: bg})
+		cv.text(1, top, hint, style{faint: true, bg: bg}, m.w-2)
+	}
+	if n := len(c.menu); n > 0 {
+		rows := min(n, 8, max(1, top-3))
+		first := 0
+		if c.msel >= rows {
+			first = c.msel - rows + 1
 		}
-		cv.fill(0, y-1, m.w, 1, style{bg: m.popBg()})
-		cv.text(1, y-1, hint, style{faint: true, bg: m.popBg()}, m.w-2)
+		mw := 0
+		for _, sg := range c.menu {
+			w := runewidth.StringWidth(sg.label) + 2
+			if sg.color != "" {
+				w += 2
+			}
+			if sg.detail != "" {
+				w += runewidth.StringWidth(sg.detail) + 3
+			}
+			mw = max(mw, w)
+		}
+		mw = min(max(mw, 24), m.w-2)
+		mx := min(1+c.from, m.w-mw)
+		for k := 0; k < rows; k++ {
+			idx := first + k
+			sg := c.menu[idx]
+			ly := top - rows + k
+			st := style{bg: bg}
+			if idx == c.msel {
+				st = style{bg: m.selBg(), bold: true}
+			}
+			cv.fill(mx, ly, mw, 1, st)
+			x := mx + 1
+			if sg.color != "" {
+				cv.set(x, ly, '●', style{fg: sg.color, bg: st.bg})
+				x += 2
+			}
+			n := cv.text(x, ly, sg.label, st, mw-(x-mx)-1)
+			if sg.detail != "" {
+				cv.text(x+n+2, ly, sg.detail, style{faint: true, bg: st.bg}, mw-(x-mx)-n-3)
+			}
+		}
+		if n > rows {
+			cv.textRight(mx, top-rows-1, mw, fmt.Sprintf(" %d of %d ", min(n, first+rows), n), style{faint: true, bg: bg})
+		}
 	}
 	cv.set(0, y, ':', style{bold: true})
 	r := []rune(c.text)
-	// Keep the cursor in view on a long line.
 	start := max(0, c.cursor-(m.w-3))
-	vis := string(r[start:])
-	n := cv.text(1, y, vis, style{}, m.w-2)
+	cv.text(1, y, string(r[start:]), style{}, m.w-2)
 	cx := 1 + runewidth.StringWidth(string(r[start:c.cursor]))
 	ch := ' '
 	if c.cursor < len(r) {
 		ch = r[c.cursor]
 	}
 	cv.set(min(cx, m.w-1), y, ch, style{bg: "#C7C7CC", fg: "#000000"})
-	_ = n
 }
 
 func (m *model) drawSearch(cv *canvas) {

@@ -146,19 +146,98 @@ func TestCommandLine(t *testing.T) {
 	}
 }
 
+func menuLabels(m *model) []string {
+	var out []string
+	for _, sg := range m.cmd.menu {
+		out = append(out, sg.label)
+	}
+	return out
+}
+
 func TestCommandLineCompletion(t *testing.T) {
 	m, _ := uiFixture(t, 140, 44)
 	key(m, ":", "a", "g", "tab")
 	if m.cmd.text != "agenda " {
-		t.Fatalf("completion: %q", m.cmd.text)
+		t.Fatalf("one match is taken at once: %q", m.cmd.text)
 	}
 	key(m, "ctrl+u", "h", "i", "d", "e", " ", "W", "tab")
 	if m.cmd.text != "hide Work " {
 		t.Fatalf("calendar completion: %q", m.cmd.text)
 	}
-	key(m, "ctrl+u", "d", "tab")
-	if m.cmd.text != "d" && !strings.HasPrefix(m.cmd.text, "d") || !strings.Contains(m.cmd.hint, "delete") {
-		t.Fatalf("several matches should be listed: %q %q", m.cmd.text, m.cmd.hint)
+	key(m, "ctrl+u", "d")
+	labels := strings.Join(menuLabels(m), " ")
+	if !strings.Contains(labels, "delete") || !strings.Contains(labels, "day") {
+		t.Fatalf("the menu should offer delete and day: %q", labels)
+	}
+	key(m, "ctrl+u")
+	for _, r := range "edit --a" {
+		key(m, string(r))
+	}
+	if labels := strings.Join(menuLabels(m), " "); !strings.Contains(labels, "--at") || !strings.Contains(labels, "--all") {
+		t.Fatalf("options: %q", labels)
+	}
+	key(m, "esc", "esc")
+}
+
+func TestEditEventByName(t *testing.T) {
+	m, _ := uiFixture(t, 140, 44)
+	key(m, ":")
+	for _, r := range "edit " {
+		key(m, string(r))
+	}
+	// Every event is offered by name, before anything is typed.
+	labels := strings.Join(menuLabels(m), "|")
+	for _, want := range []string{"Learning Dutch", "Standup", "Dentist", "Trip to Ghent"} {
+		if !strings.Contains(labels, want) {
+			t.Fatalf("the menu lacks %q: %s", want, labels)
+		}
+	}
+	key(m, "tab", "enter")
+	if !strings.HasPrefix(m.cmd.text, "edit ") || strings.HasPrefix(m.cmd.text, "edit  ") {
+		t.Fatalf("taken with nothing typed: %q", m.cmd.text)
+	}
+	if l := strings.Join(menuLabels(m), " "); l != "" {
+		t.Fatalf("after a name the menu waits for an option: %q", l)
+	}
+	key(m, "-")
+	if l := strings.Join(menuLabels(m), " "); !strings.Contains(l, "--at") {
+		t.Fatalf("options after the name: %q", l)
+	}
+	key(m, "ctrl+u")
+	for _, r := range "edit " {
+		key(m, string(r))
+	}
+	// Typing narrows it; tab and enter take the name.
+	for _, r := range "dut" {
+		key(m, string(r))
+	}
+	if l := menuLabels(m); len(l) != 1 || l[0] != "Learning Dutch" {
+		t.Fatalf("narrowed: %v", l)
+	}
+	key(m, "down", "enter")
+	if m.cmd.text != `edit "Learning Dutch" ` || m.cmd.cursor != len([]rune(m.cmd.text)) {
+		t.Fatalf("the name goes in, not an ID: %q", m.cmd.text)
+	}
+	for _, r := range "--at 21:00" {
+		key(m, string(r))
+	}
+	key(m, "enter")
+	evs := m.dayEvents(time.Date(2026, 10, 10, 0, 0, 0, 0, ams))
+	found := false
+	for _, e := range evs {
+		found = found || e.Title == "Learning Dutch" && e.Start.Hour() == 21
+	}
+	if !found {
+		t.Fatalf("edited by name: %q %+v", m.status, evs)
+	}
+	// Without quotes, and a part of the name, works as well.
+	typeLine(m, "edit dentist --title Doctor")
+	if e, err := m.resolveRef("Doctor"); err != nil || e.Start.Hour() != 14 {
+		t.Fatalf("by part of the name: %v %q", err, m.status)
+	}
+	typeLine(m, "edit nothing-like-this --at 9:00")
+	if !m.bad || !strings.Contains(m.status, "no event") {
+		t.Fatalf("an unknown name: %q", m.status)
 	}
 }
 
