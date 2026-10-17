@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"gitlab.com/koushamad/tuikit/approve"
 	"net/http"
 	"os"
 	"strings"
@@ -22,6 +23,9 @@ func TestMain(m *testing.M) {
 	os.Setenv("XDG_DATA_HOME", dir+"/data")
 	os.Setenv("XDG_CONFIG_HOME", dir+"/config")
 	os.Unsetenv("CALTUI_PASSWORD")
+	// Claude Code runs the tests: as an agent the approvals would be read
+	// from the real home; the tests keep them in their own folder
+	approve.CallerIsAgent = func(int) bool { return false }
 	code := m.Run()
 	os.RemoveAll(dir)
 	os.Exit(code)

@@ -11,7 +11,7 @@ require (
 	github.com/mattn/go-runewidth v0.0.31
 	github.com/teambition/rrule-go v1.8.2
 	github.com/zalando/go-keyring v0.2.8
-	gitlab.com/koushamad/tuikit v0.0.0-20261017121725-09efb9383edb
+	gitlab.com/koushamad/tuikit v0.0.0-20261017210325-9f0e7ab24cc9
 	golang.org/x/term v0.47.0
 )
 
