@@ -473,6 +473,9 @@ func (a *app) cmdAdd(args []string) error {
 	if err != nil {
 		return err
 	}
+	if err := gate(a.addAction(d, cal)); err != nil {
+		return err
+	}
 	uid, data, err := newEventICS(d, now)
 	if err != nil {
 		return err
@@ -660,6 +663,9 @@ func (a *app) cmdEdit(args []string) error {
 		calHref = c.Href
 	}
 
+	if err := gate(a.editAction(e, d, calHref, onlyThis)); err != nil {
+		return err
+	}
 	if err := queueEdit(s, e, d, calHref, onlyThis); err != nil {
 		return err
 	}
@@ -785,6 +791,9 @@ func (a *app) cmdDelete(args []string) error {
 		} else {
 			what += " (only this one; --all for every one)"
 		}
+	}
+	if err := gate(a.deleteAction(e, *all)); err != nil {
+		return err
 	}
 	if !*yes {
 		if !a.isTTY {
