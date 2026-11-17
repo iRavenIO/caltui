@@ -30,6 +30,15 @@ type Event struct {
 	Repeats    bool      `json:"repeats,omitempty"`
 	Alerts     []int     `json:"alerts,omitempty"` // minutes before the start
 	Recurrence time.Time `json:"-"`                // the original start of this occurrence (repeats)
+
+	// Attendees counts the ATTENDEEs other than the account's own address
+	// (all of them when that is not known); OrganizerMe says the account is
+	// the ORGANIZER. Both are filled in when the occurrences are collected.
+	Attendees   int  `json:"attendees,omitempty"`
+	OrganizerMe bool `json:"organizer_me,omitempty"`
+
+	attendeeAddrs []string // lower-case addresses of the ATTENDEEs
+	organizerAddr string   // lower-case address of the ORGANIZER
 }
 
 // vevent is one VEVENT with what expansion needs.
@@ -138,7 +147,17 @@ func expand(vs []vevent, obj Object, cal string, from, to time.Time) []Event {
 		if v.cancelled || !start.Before(to) || !end.After(from) && !(end.Equal(start) && !start.Before(from)) {
 			return
 		}
-		out = append(out, makeEvent(v, obj, cal, start, end, recur, repeats))
+		e := makeEvent(v, obj, cal, start, end, recur, repeats)
+		if !v.recurID.IsZero() && len(e.attendeeAddrs) == 0 && e.organizerAddr == "" {
+			// An override without its own lists has the series' lists.
+			for _, m := range vs {
+				if m.recurID.IsZero() && m.uid == v.uid {
+					e.attendeeAddrs, e.organizerAddr = people(m.comp)
+					break
+				}
+			}
+		}
+		out = append(out, e)
 	}
 	for _, v := range vs {
 		if !v.recurID.IsZero() {
@@ -179,6 +198,7 @@ func makeEvent(v vevent, obj Object, cal string, start, end, recur time.Time, re
 	if e.Title == "" {
 		e.Title = "New Event"
 	}
+	e.attendeeAddrs, e.organizerAddr = people(v.comp)
 	for _, a := range v.comp.Children {
 		if a.Name != ical.CompAlarm {
 			continue
@@ -190,6 +210,40 @@ func makeEvent(v vevent, obj Object, cal string, start, end, recur time.Time, re
 		}
 	}
 	return e
+}
+
+// people gives the addresses (lower case, without "mailto:") of the
+// ATTENDEEs and of the ORGANIZER of an event.
+func people(c *ical.Component) (attendees []string, organizer string) {
+	for _, p := range c.Props.Values(ical.PropAttendee) {
+		if a := mailAddress(p.Value); a != "" {
+			attendees = append(attendees, a)
+		}
+	}
+	if p := c.Props.Get(ical.PropOrganizer); p != nil {
+		organizer = mailAddress(p.Value)
+	}
+	return attendees, organizer
+}
+
+func mailAddress(v string) string {
+	v = strings.TrimSpace(v)
+	if len(v) >= 7 && strings.EqualFold(v[:7], "mailto:") {
+		v = v[7:]
+	}
+	return strings.ToLower(strings.TrimSpace(v))
+}
+
+// countPeople fills Attendees and OrganizerMe from the addresses, for the
+// calendar of the account whose address is me ("" when it is not known).
+func (e *Event) countPeople(me string) {
+	e.Attendees, e.OrganizerMe = 0, false
+	for _, a := range e.attendeeAddrs {
+		if me == "" || a != me {
+			e.Attendees++
+		}
+	}
+	e.OrganizerMe = me != "" && e.organizerAddr == me
 }
 
 // propTime reads DTSTART, DTEND, RECURRENCE-ID, EXDATE and the like: a

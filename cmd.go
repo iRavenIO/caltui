@@ -27,6 +27,7 @@ type app struct {
 	cfg      Config
 	connect  func(Config, Account) (*Client, error)
 	isTTY    bool
+	files    *fileIndex // which events have files, read when first needed
 }
 
 func newApp() *app {
@@ -40,7 +41,7 @@ func (a *app) run(name string, args []string) (ok bool, err error) {
 	cmds := map[string]func([]string) error{
 		"today": a.cmdToday, "agenda": a.cmdAgenda, "show": a.cmdShow, "search": a.cmdSearch,
 		"add": a.cmdAdd, "edit": a.cmdEdit, "delete": a.cmdDelete, "calendars": a.cmdCalendars, "sync": a.cmdSync, "watch": a.cmdWatch,
-		"next": a.cmdNext,
+		"next": a.cmdNext, "attach": a.cmdAttach, "files": a.cmdFiles, "detach": a.cmdDetach,
 	}
 	f, ok := cmds[name]
 	if !ok {
@@ -56,6 +57,7 @@ func (a *app) run(name string, args []string) (ok bool, err error) {
 		return true, err
 	}
 	a.cfg = cfg
+	a.files = nil
 	return true, f(args)
 }
 
@@ -841,12 +843,13 @@ func findEvent(s *Store, id string, now time.Time) (Event, bool) {
 
 type jsonEvent struct {
 	Event
-	CalendarName string `json:"calendar_name"`
+	CalendarName string   `json:"calendar_name"`
+	Files        []string `json:"files,omitempty"` // names of the files kept for it on this computer
 }
 
 func (a *app) printJSON(s *Store, v any) error {
 	conv := func(e Event) jsonEvent {
-		je := jsonEvent{Event: e}
+		je := jsonEvent{Event: e, Files: a.filesOf(e.ID)}
 		if c := s.Collection(e.Calendar); c != nil {
 			je.CalendarName = c.Name
 		} else if e.Calendar == birthdaysHref {
@@ -896,6 +899,9 @@ func (a *app) printEvent(s *Store, e Event, day time.Time) {
 	}
 	if e.Repeats {
 		line += "  ↻"
+	}
+	if len(a.filesOf(e.ID)) > 0 {
+		line += "  ⎘"
 	}
 	fmt.Fprintf(a.out, "  %s  %s\n", line, a.faint("["+e.ID+"]"))
 }
@@ -1055,6 +1061,26 @@ Changes only what is given; everything else stays as it is.
 Deletes an event, named by its title (or part of it) or ID (it asks
 first; --yes does not). Of a repeating event only its next time, unless
 --all.`,
+	"attach": `caltui attach EVENT FILE... [--json]
+
+Keeps copies of files on an event: a report, a recording. EVENT is its title
+(or part of it) or its ID, as for edit. Each FILE is copied, not moved, into
+a folder of this computer for the event, under its own name (a name that is
+taken becomes "name 2.ext"). The files are not sent to the calendar's server
+and are not synced; they stay when the event is deleted.
+
+  caltui attach Standup notes.md call.m4a
+  caltui attach 3f2a9c01b7de report.pdf --json
+
+--json prints the event, with the names of its files in "files".`,
+	"files": `caltui files EVENT [--json]
+
+The files kept on an event with attach: name, size and path. --json prints
+a list of {name, size, path}.`,
+	"detach": `caltui detach EVENT NAME [--yes]
+
+Removes one file kept on an event (it asks first; --yes does not). Only the
+copy on this computer goes; the file you attached it from stays.`,
 	"calendars": `caltui calendars [--json]
 
 The calendars, with their colour, and which are hidden in the window.`,

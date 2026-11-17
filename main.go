@@ -38,6 +38,9 @@ const usage = `caltui: Apple Calendar in the terminal, for iCloud and Google
              [--cal NAME] [--where TEXT] [--alert 15m|none] [--notes TEXT]
              [--repeat EVERY|none] [--all] [--json]
   caltui delete EVENT [--all] [--yes]
+  caltui attach EVENT FILE... [--json]   keep files on an event (this computer only)
+  caltui files EVENT [--json]     the files kept on an event
+  caltui detach EVENT NAME [--yes]
   caltui calendars [--json]
   caltui sync
   caltui next [--json]            the next event, for a status bar

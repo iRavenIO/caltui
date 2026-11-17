@@ -11,7 +11,7 @@ require (
 	github.com/mattn/go-runewidth v0.0.31
 	github.com/teambition/rrule-go v1.8.2
 	github.com/zalando/go-keyring v0.2.8
-	gitlab.com/koushamad/tuikit v0.0.0-20261017210325-9f0e7ab24cc9
+	gitlab.com/koushamad/tuikit v0.0.0-20261117140839-762411fd9aac
 	golang.org/x/term v0.47.0
 )
 
@@ -38,5 +38,5 @@ require (
 	github.com/xo/terminfo v0.0.0-20220910002029-abceb7e1c41e // indirect
 	golang.org/x/oauth2 v0.37.0 // indirect
 	golang.org/x/sys v0.49.0 // indirect
-	golang.org/x/text v0.3.8 // indirect
+	golang.org/x/text v0.43.0 // indirect
 )

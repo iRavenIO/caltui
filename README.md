@@ -27,6 +27,9 @@ caltui: Apple Calendar in the terminal, for iCloud and Google
              [--cal NAME] [--where TEXT] [--alert 15m|none] [--notes TEXT]
              [--repeat EVERY|none] [--all] [--json]
   caltui delete EVENT [--all] [--yes]
+  caltui attach EVENT FILE... [--json]   keep files on an event (this computer only)
+  caltui files EVENT [--json]     the files kept on an event
+  caltui detach EVENT NAME [--yes]
   caltui calendars [--json]
   caltui sync
   caltui next [--json]            the next event, for a status bar
@@ -41,6 +44,35 @@ WHEN is said as you would say it: "tomorrow 10:00", "fri 2pm", "next monday",
 ```
 
 Every command takes `--json` where it reads, for scripts and assistants.
+
+## Files on an event
+
+A calendar server does not take a large file, and changing an event that has
+other attendees can tell all of them. So files that belong to an event, such
+as a report or a recording, are kept on this computer instead:
+
+```
+caltui attach "Weekly sync" notes.md call.m4a     copy the files onto the event
+caltui files "Weekly sync" [--json]               name, size and path of each
+caltui detach "Weekly sync" call.m4a [--yes]      remove one
+```
+
+- They live in `<data folder>/files/<event ID>/` (`~/.local/share/caltui/files/`,
+  or under `XDG_DATA_HOME`). The ID is the `id` the events print. Folders are
+  private to you (mode 0700, files 0600).
+- Attaching copies the file; the original stays. A name that is taken
+  becomes `name 2.ext`.
+- They are local to this computer. They are not synced to the calendar's
+  server and do not appear on your other devices.
+- Deleting an event does not delete its files; `caltui detach` does.
+- `--json` output of events has `files`, the names of the files kept, when
+  there are any; `attendees` (the people on the invitation other than your own
+  account) and `organizer_me` (you sent the invitation) say whether a change
+  would reach other people. A text line shows `⎘` for an event with files.
+- In the window, the details of an event list its files, and `f` opens its
+  folder.
+- For an agent, `attach` and `detach` need the same yes as `add`, `edit` and
+  `delete`.
 
 ## Signing in
 

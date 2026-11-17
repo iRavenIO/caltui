@@ -735,7 +735,7 @@ func (m *model) drawDetailPopup(cv *ui.Canvas) {
 	lines := m.detailLines(m.detail, 52)
 	x, y, iw, _ := m.popupBox(cv, 56, len(lines)+4)
 	m.paintLines(cv, x, y, iw, lines, ui.Style{BG: m.popBg()})
-	cv.Text(x, y+len(lines)+1, "e edit   x delete   esc close", ui.Style{Faint: true, BG: m.popBg()}, iw)
+	cv.Text(x, y+len(lines)+1, "e edit   x delete   f files   esc close", ui.Style{Faint: true, BG: m.popBg()}, iw)
 }
 
 func (m *model) drawDetails(cv *ui.Canvas, x, y, w, h int, e Event, base ui.Style) {
@@ -778,6 +778,16 @@ func (m *model) detailLines(e Event, w int) []styledLine {
 	}
 	for _, a := range e.Alerts {
 		out = append(out, styledLine{s: "Alert " + alertText(a), st: ui.Style{Faint: true}})
+	}
+	if fl := storedFiles(e.ID); len(fl) > 0 {
+		var names []string
+		for _, f := range fl {
+			names = append(names, f.Name)
+		}
+		out = append(out, styledLine{})
+		for _, l := range ui.Wrap("Files: "+strings.Join(names, ", "), w) {
+			out = append(out, styledLine{s: l, st: ui.Style{Faint: true}})
+		}
 	}
 	if e.Notes != "" {
 		out = append(out, styledLine{})
@@ -849,6 +859,7 @@ func helpLines() [][2]string {
 		{"n", "new event at the selected time (in month: an all-day one)"},
 		{"e", "edit the selected event"},
 		{"x / delete", "delete it (asks; a repeat: only this one or all)"},
+		{"f", "open the folder of the files kept on the event (caltui attach)"},
 		{"/", "search titles, places and notes"},
 		{"", ""},
 		{"#", "In the form"},

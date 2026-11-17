@@ -11,6 +11,7 @@ import (
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"gitlab.com/koushamad/tuikit/auth"
 	"gitlab.com/koushamad/tuikit/cmdline"
 	"gitlab.com/koushamad/tuikit/ui"
 )
@@ -448,6 +449,9 @@ func (m *model) key(k tea.KeyMsg) tea.Cmd {
 		case "x", "delete", "backspace":
 			m.popup = popNone
 			return m.deleteSelected()
+		case "f":
+			m.openFiles(m.detail)
+			return nil
 		}
 		return nil
 	}
@@ -510,6 +514,12 @@ func (m *model) key(k tea.KeyMsg) tea.Cmd {
 		return m.editSelected()
 	case "x", "delete", "backspace":
 		return m.deleteSelected()
+	case "f":
+		if e, ok := m.selected(); ok {
+			m.openFiles(e)
+		} else {
+			m.setStatus("Select an event first", false)
+		}
 	case "/":
 		m.openSearch()
 	case ":":
@@ -660,6 +670,17 @@ func (m *model) runLogin() tea.Cmd {
 // --- writing -------------------------------------------------------------------
 
 func (m *model) selected() (Event, bool) { return m.findEvent(m.sel) }
+
+// openFiles opens the folder of an event's files with the system's opener.
+func (m *model) openFiles(e Event) {
+	if len(storedFiles(e.ID)) == 0 {
+		m.setStatus("No files on this event (caltui attach)", false)
+		return
+	}
+	if !auth.OpenURL(filesDir(e.ID)) {
+		m.setStatus("The folder cannot be opened here: "+filesDir(e.ID), true)
+	}
+}
 
 func (m *model) editSelected() tea.Cmd {
 	e, ok := m.selected()

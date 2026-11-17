@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"time"
 
 	"gitlab.com/koushamad/tuikit/davcache"
@@ -85,8 +86,12 @@ func collectEvents(cals []*CalState, from, to time.Time, all bool, parse func(Ob
 		if c.Hidden && !all {
 			continue
 		}
+		me := accountAddress(c.Account)
 		for _, o := range c.Objects {
-			out = append(out, expand(parse(o), o, c.Href, from, to)...)
+			for _, e := range expand(parse(o), o, c.Href, from, to) {
+				e.countPeople(me)
+				out = append(out, e)
+			}
 		}
 	}
 	sort.SliceStable(out, func(i, j int) bool {
@@ -99,4 +104,14 @@ func collectEvents(cals []*CalState, from, to time.Time, all bool, parse func(Ob
 		return out[i].Title < out[j].Title
 	})
 	return out
+}
+
+// accountAddress is the address of an account from its ID ("icloud:name@x":
+// the kind, then the user, in lower case); "" when the calendar has no account.
+func accountAddress(id string) string {
+	_, user, ok := strings.Cut(id, ":")
+	if !ok {
+		return ""
+	}
+	return strings.ToLower(strings.TrimSpace(user))
 }

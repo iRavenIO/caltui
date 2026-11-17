@@ -66,6 +66,8 @@ gitlab.com/koushamad/tuikit v0.0.0-20261017121725-09efb9383edb h1:fWNXbuMfJBVgP+
 gitlab.com/koushamad/tuikit v0.0.0-20261017121725-09efb9383edb/go.mod h1:33f6zB/zZ/30Xl+T00WpFBEv86xlogdJUR9vry0MPdw=
 gitlab.com/koushamad/tuikit v0.0.0-20261017210325-9f0e7ab24cc9 h1:zNIX1KVK7OqGBcLpVsOLUIfURuI3w22cbOYrBssB/8k=
 gitlab.com/koushamad/tuikit v0.0.0-20261017210325-9f0e7ab24cc9/go.mod h1:33f6zB/zZ/30Xl+T00WpFBEv86xlogdJUR9vry0MPdw=
+gitlab.com/koushamad/tuikit v0.0.0-20261117140839-762411fd9aac h1:qxWYFOIzuLIAegN3OZP+8kx95Pzqna7aCYCqCeUWids=
+gitlab.com/koushamad/tuikit v0.0.0-20261117140839-762411fd9aac/go.mod h1:KQpxmnJ5nbypdWLjkDyysiZEDxWxQNhQBh3/S/oq6Xc=
 golang.org/x/exp v0.0.0-20231006140011-7918f672742d h1:jtJma62tbqLibJ5sFQz8bKtEM8rJBtfilJ2qTU199MI=
 golang.org/x/exp v0.0.0-20231006140011-7918f672742d/go.mod h1:ldy0pHrwJyGW56pPQzzkH36rKxoZW1tw7ZJpeKx+hdo=
 golang.org/x/oauth2 v0.37.0 h1:JUlcxA8oAtauLfiH8FX2/FkAWHAdi0QtGCGc+hofE98=
@@ -78,5 +80,7 @@ golang.org/x/term v0.47.0 h1:cpyOwQkr2Nzxe2p6KnrTG7Ei2wtzjsuSjhpXXepZ/BM=
 golang.org/x/term v0.47.0/go.mod h1:efAfAuG6RKABvg1ArGebRkvX6LXul14SM67o2e4mUCY=
 golang.org/x/text v0.3.8 h1:nAL+RVCQ9uMn3vJZbV+MRnydTJFPf8qqY42YiA6MrqY=
 golang.org/x/text v0.3.8/go.mod h1:E6s5w1FMmriuDzIBO73fBruAKo1PCIq6d2Q6DHfQ8WQ=
+golang.org/x/text v0.43.0 h1:1QivrlhwAsnMOcqgOdl9my7s9OyZl8O5/UGUTJVXoWc=
+golang.org/x/text v0.43.0/go.mod h1:hbSIYA/amXcRXTFSZqh8tWHEoqRvvbKPJ2uz/KU+a+s=
 gopkg.in/yaml.v3 v3.0.1 h1:fxVm/GzAzEWqLHuvctI91KS9hhNmmWOoWu0XTYJS7CA=
 gopkg.in/yaml.v3 v3.0.1/go.mod h1:K4uyk7z7BCEPqu6E+C64Yfv1cQ7kz7rIZviUmN+EgEM=
