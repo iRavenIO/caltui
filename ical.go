@@ -34,7 +34,7 @@ type Event struct {
 	// Attendees counts the ATTENDEEs other than the account's own address
 	// (all of them when that is not known); OrganizerMe says the account is
 	// the ORGANIZER. Both are filled in when the occurrences are collected.
-	Attendees   int  `json:"attendees,omitempty"`
+	Attendees   int  `json:"attendees"` // always printed: a reader must tell "nobody else" from "not known"
 	OrganizerMe bool `json:"organizer_me,omitempty"`
 
 	attendeeAddrs []string // lower-case addresses of the ATTENDEEs

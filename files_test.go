@@ -62,10 +62,10 @@ func TestAttendeeCount(t *testing.T) {
 	if e.Attendees != 2 || e.OrganizerMe {
 		t.Errorf("unknown account: %d %v", e.Attendees, e.OrganizerMe)
 	}
-	// Nothing to say is nothing printed.
+	// Nobody else is said as 0, so a reader can tell it from "not known"; the organiser is only said when true.
 	b, _ := json.Marshal(peopleOf(t, meeting("m", "")))
-	if strings.Contains(string(b), "attendees") || strings.Contains(string(b), "organizer_me") {
-		t.Errorf("zero values are printed: %s", b)
+	if !strings.Contains(string(b), `"attendees":0`) || strings.Contains(string(b), "organizer_me") {
+		t.Errorf("want attendees 0 and no organizer_me: %s", b)
 	}
 }
 
@@ -137,8 +137,8 @@ func TestAttendeesInTheJSON(t *testing.T) {
 		}
 	}
 	ta.must("add", "Alone", "--at", "2026-10-13 9:00")
-	if out := ta.must("show", "2026-10-13", "--json"); strings.Contains(out, "attendees") || strings.Contains(out, `"files"`) {
-		t.Fatalf("empty fields printed:\n%s", out)
+	if out := ta.must("show", "2026-10-13", "--json"); !strings.Contains(out, `"attendees": 0`) || strings.Contains(out, `"files"`) {
+		t.Fatalf("want attendees 0 and no files:\n%s", out)
 	}
 }
 
